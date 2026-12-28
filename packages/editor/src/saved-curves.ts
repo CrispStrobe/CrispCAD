@@ -19,7 +19,7 @@ export function showCurve(doc:CadDocument,id:string,shown:boolean):void{
  try{if(Object.keys(next).length)globalThis.localStorage?.setItem(key(doc),JSON.stringify(next));else globalThis.localStorage?.removeItem(key(doc));}catch{/* For this visit only. */}
 }
 /** The kinds of sketch that show as lines. */
-export const showsAsLine=(sketch:PlanarSketch):boolean=>['space','path','drawing'].includes(sketch.profile.kind)&&!(typeof sketch.plane==='object'&&'face' in sketch.plane);
+export const showsAsLine=(sketch:PlanarSketch):boolean=>['space','path','drawing'].includes(sketch.profile.kind)&&(!(typeof sketch.plane==='object'&&'face' in sketch.plane)||!!sketch.plane.frame);
 /** The lines of a sketch in the model. A sketch that cannot be read has none. */
 export function sketchLines(doc:CadDocument,sketch:PlanarSketch):Vec3[][]{
  try{

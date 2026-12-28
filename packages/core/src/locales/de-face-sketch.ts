@@ -152,4 +152,9 @@ export const messages:Record<string,string>={
  'middle of an edge of {0}':'Mitte einer Kante von {0}',
  'centre of an edge of {0}':'Mittelpunkt einer Kante von {0}',
  'the origin':'der Ursprung',
+ // Version 113: paths on a flat face
+ 'Paths on a face require document version 113':'Pfade auf einer Fläche brauchen Dokumentversion 113',
+ 'A sketch on a curved face cannot be used as a path.':'Eine Skizze auf einer gewölbten Fläche kann nicht als Pfad verwendet werden.',
+ 'A sketch on a face needs the exact kernel to locate its face first.':'Eine Skizze auf einer Fläche braucht zuerst den exakten Kern, um ihre Fläche zu bestimmen.',
+ '“{0}” does not lie on a face.':'„{0}“ liegt nicht auf einer Fläche.',
 };

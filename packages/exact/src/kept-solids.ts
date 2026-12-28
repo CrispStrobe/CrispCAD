@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Solids that took long to build, kept between requests: a bevel on a knurled grip lists its edges, builds the
 // feature and measures it, and each of these requests would join the same ridges again.
-import {documentGeometryKey,isOldFaceName,isSurfaceOperation,identityTransform,modelInputs,numberedMeshes} from '@brickwright/cad-core';
+import {documentGeometryKey,isFacePlane,isOldFaceName,isSurfaceOperation,identityTransform,modelInputs,nodeSketchIds,numberedMeshes} from '@brickwright/cad-core';
 import type {CadDocument,SolidNode} from '@brickwright/cad-core';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel} from '@crispcad/exact-kernel';
 import type {FaceNotes} from './lower-document.js';
@@ -47,7 +47,7 @@ export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;k
    for(let at=top;at!==id;){const node=doc.nodes[at];if(node?.kind!=='exact-feature'||isSurfaceOperation(node.operation)){if(doc.nodes[id].kind==='exact-feature')return undefined;break;}at=node.source;}
    if(countsFaces(doc))return undefined;
    const nodes:Record<string,SolidNode>={};let steps=false;
-   const visit=(at:string)=>{if(nodes[at])return;const node=doc.nodes[at];nodes[at]=node;if(STEPS.has(node.kind))steps=true;else modelInputs(node).forEach(visit);};
+   const visit=(at:string)=>{if(nodes[at])return;const node=doc.nodes[at];nodes[at]=node;if(STEPS.has(node.kind)||nodeSketchIds(node).some(k=>{const s=doc.sketches?.[k];return !!s&&isFacePlane(s.plane);}))steps=true;else modelInputs(node).forEach(visit);};
    let base=id;
    for(let node=doc.nodes[base];node.kind==='exact-feature';node=doc.nodes[base]){
     if(isSurfaceOperation(node.operation))return undefined;

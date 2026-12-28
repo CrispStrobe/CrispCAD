@@ -51,7 +51,7 @@ import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
 import {isOpenProfile,checkSketchCollection,closePathProfile,evaluateSketch,featureValue,isDatumPlane,isSketchFeature} from './features.js';
-import type {DatumPlane,PlanarSketch,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
+import type {DatumPlane,PlanarSketch,SketchFaceFrame,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
 import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import {isSingleInputWrapper,moveBodyStep,reorderStep,stepReach,spliceStepBefore,stepsAbove} from './body-steps.js';
 import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,isOutlineCurveRule,needsExtendedSketchConstraintsVersion,outlineBulgesForCurves,outlineCurvesSatisfied,outlineRelationsForSolve,outlineSatisfiesRelations} from './outline-relations.js';
@@ -62,11 +62,11 @@ import {solveRegionEdgeLengths} from './region-edge-lengths.js';
 import type { ParametricDesign } from './parameters.js';
 import {mergeFragmentParameters,selectionFragment,uniqueObjectName,offsetPositionExpression} from './fragments.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,SHEET_METAL_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,needsSheetMetalVersion} from './sheet-metal.js';
-import {documentUsesCurvedSketches,FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
+import {documentUsesCurvedSketches,documentUsesFacePathFrames,FACE_SKETCH_DOCUMENT_VERSION,checkFacePlane,documentUsesFaceSketches,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsDirectFaceVersion,needsExactDraftVersion,needsMoveFacesVersion,isDomeOrSplit,needsOffsetFaceVersion,needsVariableFilletVersion} from './exact-feature.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,exactFaceName,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -82,7 +82,16 @@ function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,ex
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
 type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112){
+const applyFaceFrames=(d:CadDocument,frames?:ReadonlyMap<string,SketchFaceFrame>)=>{
+  if(!frames?.size)return;
+  for(const [sketchId,frame] of frames){
+    const sketch=d.sketches?.[sketchId];
+    if(sketch&&typeof sketch.plane==='object'&&'face' in sketch.plane&&!sketch.plane.at){
+      d.sketches![sketchId]={...sketch,plane:{face:sketch.plane.face,frame:structuredClone(frame)}};
+    }
+  }
+};
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112 | 113){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -443,6 +452,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     if(draft.version<EXACT_DRAFT_DOCUMENT_VERSION&&documentUsesFeatureFaces(draft))upgradeModelFeatures(draft,EXACT_DRAFT_DOCUMENT_VERSION);
     if(draft.version<FACE_SKETCH_DOCUMENT_VERSION&&documentUsesFaceSketches(draft))upgradeModelFeatures(draft,FACE_SKETCH_DOCUMENT_VERSION);
     if(draft.version<CURVED_SKETCH_DOCUMENT_VERSION&&documentUsesCurvedSketches(draft))upgradeModelFeatures(draft,CURVED_SKETCH_DOCUMENT_VERSION);
+    if(draft.version<FACE_PATH_DOCUMENT_VERSION&&documentUsesFacePathFrames(draft))upgradeModelFeatures(draft,FACE_PATH_DOCUMENT_VERSION);
     checkDocument(draft);
     for(const id of positioned)assertSketchJointsEditable(draft,id);
     if(expected&&!sameModelValue(draft,expected))throw new Error('Recorded command no longer matches the current model rules');
@@ -988,18 +998,20 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       return upgraded;
     },
     /** A pipe or sweep that follows its sketches (document version 98). */
-    addSweep(inputs:SweepInputs,name?:string,/** The same along these lines too. */also:readonly string[]=[]) {
+    addSweep(inputs:SweepInputs,name?:string,/** The same along these lines too. */also:readonly string[]=[],faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       const id=newId();
       commit('Add sweep',d=>{
+        applyFaceFrames(d,faceFrames);
         upgradeModelFeatures(d,SPACE_CURVE_DOCUMENT_VERSION);const all:string[]=[];
-        for(const path of [inputs.path,...also]){const key=all.length?newId():id,sweep=sweepInputs({...inputs,path}),made=sweepSource(d,sweep);all.push(key);
+        for(const path of [inputs.path,...also]){const key=all.length?newId():id,sweep=sweepInputs({...inputs,path}),made=sweepSource(d,sweep,undefined,key);all.push(key);
         d.nodes[key]={id:key,kind:'code',program:{version:made.version,language:'brickwright-cad-script',parameters:{},source:made.source},sweep,name:uniqueObjectName(name??(sweep.profile===undefined?t('Pipe'):t('Sweep')),new Set(d.roots.map(key=>d.nodes[key].name))),color:'#76b7ce',transform:identityTransform()};d.roots.push(key);}
         return all;
       });
       return id;
     },
-    editSweep(id:string,inputs:SweepInputs,name?:string) {
+    editSweep(id:string,inputs:SweepInputs,name?:string,faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       commit('Edit sweep',d=>{
+        applyFaceFrames(d,faceFrames);
         const node=d.nodes[id];if(node?.kind!=='code'||!node.sweep)throw new Error(t('Select a pipe or sweep that follows a line'));
         guardConstructionEdit(d,id);d.nodes[id]={...node,sweep:sweepInputs(inputs),...(name?{name}:{})};
       });
@@ -1253,13 +1265,14 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         delete node.draft;Object.assign(node,ribInputs(inputs));
       });
     },
-    patternBody(source:string,settings:PatternSettings) {
+    patternBody(source:string,settings:PatternSettings,faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       const id=newId();
-      commit('Pattern body',d=>appendBodyOperation(d,id,{kind:'pattern',source,pattern:structuredClone(settings)}));
+      commit('Pattern body',d=>{applyFaceFrames(d,faceFrames);return appendBodyOperation(d,id,{kind:'pattern',source,pattern:structuredClone(settings)});});
       return id;
     },
-    editPattern(id:string,settings:PatternSettings) {
+    editPattern(id:string,settings:PatternSettings,faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       commit('Edit pattern',d=>{
+        applyFaceFrames(d,faceFrames);
         const node=d.nodes[id];
         if(node?.kind!=='pattern')throw new Error(t('Select a patterned body'));
         guardBodyOperationEdit(d,id,node.kind);
@@ -1522,11 +1535,12 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     },
     /** Commit display meshes the exact kernel computed for the current model, in one Undo step. */
     /** With `edges`, the feature's edges as they are named now (it was chosen before document version 59). */
-    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[],/** Sketches whose face edges moved. */sketches?:ReadonlyMap<string,SketchProfile>){
-      if(!displays.length&&!sketches?.size)return;
+    setExactFeatureDisplays(displays:readonly {id:string;display:ExactFeatureDisplay;edges?:ExactEdgeReferences}[],/** Sketches whose face edges moved. */sketches?:ReadonlyMap<string,SketchProfile>,/** Face-path sketch frames updated after a body shape change. */faceFrames?:ReadonlyMap<string,SketchFaceFrame>){
+      if(!displays.length&&!sketches?.size&&!faceFrames?.size)return;
       commit('Recompute exact features',d=>{
         for(const [id,profile] of sketches??[])if(d.sketches?.[id])d.sketches[id]={...d.sketches[id],profile:structuredClone(profile)};
-        if(sketches?.size)refreshSweeps(d);
+        applyFaceFrames(d,faceFrames);
+        if(sketches?.size||faceFrames?.size)refreshSweeps(d);
         for(const {id,edges} of displays)if(edges){const node=d.nodes[id];if(node?.kind!=='exact-feature')throw new Error(t('Select an exact feature'));d.nodes[id]={...node,edges:checkEdgeReferences(edges,true)} as SolidNode;}
         for(const {id,display} of displays)attachExactDisplay(d,id,display);
       });

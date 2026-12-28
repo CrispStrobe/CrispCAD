@@ -7,7 +7,7 @@ import {t} from './i18n.js';
 import {modelInputs} from './document.js';
 import type {CadDocument} from './document.js';
 import {bodyFollowKey} from './exact-feature.js';
-import {mapEdgeReferenceIds} from './exact-edge-references.js';
+import {mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import {ownPlacement,placementAfter,placementAround,placementBack} from './face-sketch.js';
 import type {Affine} from './face-sketch.js';
 import {nodeSketchIds} from './loft-feature.js';
@@ -50,9 +50,18 @@ export function seenFrom(doc:CadDocument,of:OtherBody):(p:readonly number[])=>[n
 }
 /** Copied sketches follow the copies of their bodies, where those were copied too; lines that were up to date stay so. */
 export function copyFollowedBodies(from:CadDocument,to:CadDocument,ids:ReadonlyMap<string,string>,sketches:Iterable<string>):void{
- const current:OtherBody[]=[];
+ const current:{body:string;was:string}[]=[];
  for(const id of new Set(sketches)){
-  const profile=to.sketches?.[id]?.profile;if(!profile)continue;
+  const sketch=to.sketches?.[id],profile=sketch?.profile;if(!sketch||!profile)continue;
+  if(typeof sketch.plane==='object'&&'face' in sketch.plane&&sketch.plane.frame){
+   const oldBody=sketch.plane.frame.body,nextBody=ids.get(oldBody);
+   if(nextBody){
+    const wasCurrent=!!from.nodes[oldBody]&&sketch.plane.frame.was===bodyFollowKey(from,oldBody);
+    const nextFrame={...sketch.plane.frame,body:nextBody};
+    sketch.plane={...sketch.plane,face:mapFaceNameIds(sketch.plane.face,key=>ids.get(key)),frame:nextFrame};
+    if(wasCurrent)current.push(nextFrame);
+   }
+  }
   for(const maker of otherBodies(profile)){
    const body=ids.get(maker.body);if(!body)continue;if(from.nodes[maker.body]&&maker.was===bodyFollowKey(from,maker.body))current.push(maker);
    maker.body=body;if(maker.edges)maker.edges=maker.edges.map(edge=>edge&&mapEdgeReferenceIds({references:[edge]},key=>ids.get(key)).references[0]);

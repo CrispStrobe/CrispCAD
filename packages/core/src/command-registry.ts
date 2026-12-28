@@ -755,7 +755,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const command=parseEditCommand(session,spec.name,tail);
    if(!command.async)return run(raw);
    const before=session.state.revision;
-   const output=await command.run(session,options.edit??options.assembly,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined);
+   const output=await command.run(session,options.edit??options.assembly,options.signal,options.journal?<T,>(line:string,commit:()=>T)=>options.journal!.withInvocation(line,commit):undefined,options.exact);
    return {command:spec.name,invocation:command.invocation,output,edited:session.state.revision!==before};
   }
   if(spec.name==='check'){

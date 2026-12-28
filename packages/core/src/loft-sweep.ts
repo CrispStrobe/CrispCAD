@@ -99,13 +99,20 @@ function drawnPath(sketch:PlanarSketch):SketchPathProfile|undefined{
  while(left.size){const next=[...left].find(c=>c.from===at||c.to===at);if(!next)return undefined;left.delete(next);const on=next.from===at,k=next.kind==='arc'?next.bulge:0;bulges.push(on?k:-k);at=on?next.to:next.from;points.push(p.points[at]);}
  return {kind:'path',id:p.id,points:points.map(q=>[q[0],q[1]]),bulges:[...bulges,0]};
 }
-/** 0, 0 and the directions of X, Y and the side a sketch on a principal or datum plane is pulled to. */
-export function sketchPlaneFrame(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:PlanarSketch['plane']):FaceFrame{
- const place=planePlacer(doc,plane),origin=place(0,0,0),way=(x:number,y:number,z:number)=>place(x,y,z).map((v,i)=>v-origin[i]) as Vec3;
+import {worldFaceFrame} from './face-sketch.js';
+/** 0, 0 and the directions of X, Y and the side a sketch on a principal, datum or flat face plane is pulled to. */
+export function sketchPlaneFrame(doc:Pick<CadDocument,'datumPlanes'|'parametric'|'nodes'|'roots'>,plane:PlanarSketch['plane'],frameOverride?:FaceFrame,consumer?:string):FaceFrame{
+ const place=planePlacer(doc,plane,frameOverride,consumer),origin=place(0,0,0),way=(x:number,y:number,z:number)=>place(x,y,z).map((v,i)=>v-origin[i]) as Vec3;
  return {origin,u:way(1,0,0),v:way(0,1,0),n:way(0,0,1)};
 }
-function planePlacer(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:PlanarSketch['plane']):(x:number,y:number,z:number)=>Vec3{
- if(isFacePlane(plane))throw new Error(t('A sketch on a face cannot be used here yet. Draw it on a principal plane or a datum plane.'));
+function planePlacer(doc:Pick<CadDocument,'datumPlanes'|'parametric'|'nodes'|'roots'>,plane:PlanarSketch['plane'],frameOverride?:FaceFrame,consumer?:string):(x:number,y:number,z:number)=>Vec3{
+ if(frameOverride)return (x,y,z)=>[0,1,2].map(i=>frameOverride.origin[i]+x*frameOverride.u[i]+y*frameOverride.v[i]+z*frameOverride.n[i]) as Vec3;
+ if(isFacePlane(plane)){
+  if(plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
+  if(!plane.frame)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
+  const f=worldFaceFrame(doc as CadDocument,plane.frame,consumer);
+  return (x,y,z)=>[0,1,2].map(i=>f.origin[i]+x*f.u[i]+y*f.v[i]+z*f.n[i]) as Vec3;
+ }
  if(!isDatumPlane(plane))return (x,y,z)=>sketchPoint(plane,x,y,z);
  const datum=doc.datumPlanes?.[plane.datum];if(!datum)throw new Error(t`Datum plane not found: ${plane.datum}`);
  // As extrusions on the plane are placed: turned about X, then Y, then Z, then moved.
@@ -113,9 +120,9 @@ function planePlacer(doc:Pick<CadDocument,'datumPlanes'|'parametric'>,plane:Plan
  return (px,py,pz)=>{let [x,y,z]=sketchPoint(base,px,py,pz);[y,z]=[y*Math.cos(a)-z*Math.sin(a),y*Math.sin(a)+z*Math.cos(a)];[x,z]=[x*Math.cos(b)+z*Math.sin(b),z*Math.cos(b)-x*Math.sin(b)];[x,y]=[x*Math.cos(c)-y*Math.sin(c),x*Math.sin(c)+y*Math.cos(c)];return [x+position[0],y+position[1],z+position[2]];};
 }
 /** A sketch's lines and arcs where they lie in the model, and where any point of its plane does. */
-export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;place(q:SketchPoint):Vec3}{
+export function sketchPath(doc:CadDocument,sketch:PlanarSketch,frameOverride?:FaceFrame,consumer?:string):{path:SweepPath;place(q:SketchPoint):Vec3}{
  if(sketch.profile.kind==='space'){
-  const at=planePlacer(doc,sketch.plane),put=(p:Vec3)=>at(...p),{start,segments}=spacePath(sketch.profile,v=>featureValue(v,doc));
+  const at=planePlacer(doc,sketch.plane,frameOverride,consumer),put=(p:Vec3)=>at(...p),{start,segments}=spacePath(sketch.profile,v=>featureValue(v,doc));
   return {path:{start:put(start),segments:segments.map(s=>s.kind==='arc'?{kind:'arc',via:put(s.via),to:put(s.to)}:{kind:'line',to:put(s.to)})},place:q=>at(q[0],q[1],0)};
  }
  const p=(drawnPath(sketch)??singleShapeSketch(sketch).profile) as Exclude<PlanarSketch['profile'],{kind:'drawing'|'space'}>;let points:SketchPoint[],bulges:readonly number[]=[],closed=true;
@@ -125,13 +132,13 @@ export function sketchPath(doc:CadDocument,sketch:PlanarSketch):{path:SweepPath;
  else if(p.kind==='outline'){points=p.points;bulges=p.bulges??[];}
  else{points=resolveSketchPath(p,doc);bulges=p.bulges??[];closed=false;}
  if(points.length<2)throw new Error(t`Path sketch ${sketch.name} needs at least two points.`);
- const at=planePlacer(doc,sketch.plane),place=(q:SketchPoint):Vec3=>at(q[0],q[1],0);
+ const at=planePlacer(doc,sketch.plane,frameOverride,consumer),place=(q:SketchPoint):Vec3=>at(q[0],q[1],0);
  const steps=closed?points.length:points.length-1,segments:SweepPath['segments']=[];
  for(let i=0;i<steps;i++){const a=points[i],b=points[(i+1)%points.length],bulge=bulges[i]??0,to=place(b);segments.push(bulge?{kind:'arc',via:place(sketchBulgeMidpoint(a,b,bulge)),to}:{kind:'line',to});}
  return {path:mendPath({start:place(points[0]),segments}),place};
 }
-function sketchPathSource(doc:CadDocument,sketch:PlanarSketch):string{
- const {path}=sketchPath(doc,sketch);
+function sketchPathSource(doc:CadDocument,sketch:PlanarSketch,frameOverride?:FaceFrame,consumer?:string):string{
+ const {path}=sketchPath(doc,sketch,frameOverride,consumer);
  return `[${[point3(path.start),...path.segments.map(s=>s.kind==='arc'?`arc(${point3(s.via)}, ${point3(s.to)})`:point3(s.to))].join(', ')}]`;
 }
 const sweepProgram=(profile:string,path:string,options:{twist?:number;scale?:number}={}):{source:string;version:2}=>{
@@ -139,13 +146,13 @@ const sweepProgram=(profile:string,path:string,options:{twist?:number;scale?:num
  return {source:`return sweep(\n  ${profile},\n  ${path}${extra.length?`,\n  {${extra.join(', ')}}`:''}\n);`,version:2};
 };
 /** CAD Script that sweeps a closed profile sketch along a path sketch (`sweep`, document version 88). */
-export function buildSketchSweepSource(doc:CadDocument,profileSketchId:string,pathSketchId:string,options:{twist?:number;scale?:number}={}):{source:string;version:2}{
- return sweepProgram(sketchProfileSource(doc,sketchOf(doc,profileSketchId)),sketchPathSource(doc,sketchOf(doc,pathSketchId)),options);
+export function buildSketchSweepSource(doc:CadDocument,profileSketchId:string,pathSketchId:string,options:{twist?:number;scale?:number;frameOverride?:FaceFrame;consumer?:string}={}):{source:string;version:2}{
+ return sweepProgram(sketchProfileSource(doc,sketchOf(doc,profileSketchId)),sketchPathSource(doc,sketchOf(doc,pathSketchId),options.frameOverride,options.consumer),options);
 }
 /** CAD Script for a round pipe or rod along a path sketch. Without `wall` it is solid. */
-export function buildSketchPipeSource(doc:CadDocument,pathSketchId:string,diameter:number,wall?:number):{source:string;version:2}{
+export function buildSketchPipeSource(doc:CadDocument,pathSketchId:string,diameter:number,wall?:number,frameOverride?:FaceFrame,consumer?:string):{source:string;version:2}{
  if(!(diameter>=.02&&diameter<=100000))throw new Error(t('Give the pipe a diameter in millimetres.'));
  if(wall!==undefined&&!(wall>=.01&&wall<diameter/2))throw new Error(t('The wall must be thinner than half the diameter.'));
  const outer=`circle2d(${num(diameter/2)}, 96)`;
- return sweepProgram(wall===undefined?outer:`subtract2d(${outer}, circle2d(${num(diameter/2-wall)}, 96))`,sketchPathSource(doc,sketchOf(doc,pathSketchId)));
+ return sweepProgram(wall===undefined?outer:`subtract2d(${outer}, circle2d(${num(diameter/2-wall)}, 96))`,sketchPathSource(doc,sketchOf(doc,pathSketchId),frameOverride,consumer));
 }

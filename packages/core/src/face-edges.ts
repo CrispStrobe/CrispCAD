@@ -6,9 +6,10 @@
 import {t} from './i18n.js';
 import {modelInputs} from './document.js';
 import type {CadDocument} from './document.js';
-import {bodyFollowKey,sketchBehind} from './exact-feature.js';
+import {bodyFollowKey,faceSketchBehind,sketchBehind} from './exact-feature.js';
 import {isFacePlane} from './features.js';
-import {seenFrom} from './followed-bodies.js';
+import type {SketchFaceFrame} from './features.js';
+import {bodyUsesSketch,seenFrom} from './followed-bodies.js';
 import {followLaidCurve} from './laid-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import {withFreshSweeps} from './sweep-feature.js';
@@ -17,7 +18,7 @@ import {sketchPlaneFrame} from './loft-sweep.js';
 import {describeFaceName,formatEdgeReference} from './exact-edge-references.js';
 import type {ExactEdgeReference} from './exact-edge-references.js';
 import type {ExactCommandHost,ExactCommandResult,ExactKernelReport} from './exact-commands.js';
-import {faceSketchFrame,flatFaceOf} from './face-sketch.js';
+import {facePathBody,faceSketchFrame,flatFaceOf,localFaceFrame} from './face-sketch.js';
 import type {FaceFrame} from './face-sketch.js';
 import {bodyAlone} from './face-sketch-commands.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
@@ -63,11 +64,33 @@ export async function listedEdges(document:CadDocument,host:ExactCommandHost,bod
  const listed=await host.run({operation:'edges',document:bodyAlone(document,body),bodies:[body]},signal);
  if(listed.operation!=='edges')throw new Error(t('The exact kernel returned an unexpected result.'));return listed;
 }
+/** Reads the current flat face frame for a face-attached sketch via the exact kernel so it can be used as a path for patterns, pipes and sweeps (document version 113). */
+export async function resolveFaceSketchFrame(doc:CadDocument,host:ExactCommandHost,sketchId:string,signal?:AbortSignal):Promise<{frame:SketchFaceFrame;kernel:ExactKernelReport}>{
+ const sketch=doc.sketches?.[sketchId];
+ if(!sketch)throw new Error(t`Sketch not found: ${sketchId}`);
+ if(!isFacePlane(sketch.plane))throw new Error(t`“${sketch.name}” does not lie on a face.`);
+ if(sketch.plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
+ const face=sketch.plane.face,body=facePathBody(doc,sketch.plane,root=>bodyUsesSketch(doc,root,sketchId));
+ if(!body||!doc.nodes[body])throw new Error(t`The face ${describeFaceName(doc,face)} no longer exists after a change. Choose another face; nothing was rebuilt.`);
+ const listed=await host.run({operation:'faces',document:bodyAlone(doc,body),bodies:[body]},signal);
+ if(listed.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));
+ const found=flatFaceOf((listed.bodies[0]?.faces??[]).filter(f=>f.name===face),()=>describeFaceName(doc,face));
+ return {frame:localFaceFrame(doc,body,face,found,bodyFollowKey(doc,body)),kernel:listed.kernel};
+}
 /** Sketches that follow bodies, those further down first: `source` is the body whose face one lies on. */
-function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;source?:string}[]{
- const found:{id:string;source?:string}[]=[],seen=new Set<string>(),done=new Set<string>();
+function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;source?:string;facePath?:true}[]{
+ const found:{id:string;source?:string;facePath?:true}[]=[],seen=new Set<string>(),done=new Set<string>();
  const sketch=(id:string,source?:string)=>{
-  const profile=doc.sketches?.[id]?.profile;if(!profile||done.has(id)||profile.kind!=='drawing'&&profile.kind!=='space')return;done.add(id);if(profile.kind==='space'){if(profile.meets){if(profile.meets.bodies.every(m=>doc.nodes[m.body])){profile.meets.bodies.forEach(m=>node(m.body));found.push({id});}return;}if(profile.along){if(doc.nodes[profile.along.body]){node(profile.along.body);found.push({id});}return;}if(profile.on&&doc.nodes[profile.on.body]&&doc.sketches![profile.on.sketch]){sketch(profile.on.sketch);node(profile.on.body);found.push({id});}return;}
+  const s=doc.sketches?.[id],profile=s?.profile;if(!s||!profile||done.has(id))return;done.add(id);
+  if(isFacePlane(s.plane)&&s.plane.frame){
+   const body=facePathBody(doc,s.plane,root=>bodyUsesSketch(doc,root,id));
+   if(body&&doc.nodes[body])node(body);
+   found.push({id,facePath:true});
+   if(profile.kind==='drawing'){otherBodies(profile).forEach(m=>node(m.body));if(profile.made?.some(m=>m.kind==='face'))found.push({id,...(source?{source}:{})});}
+   return;
+  }
+  if(profile.kind!=='drawing'&&profile.kind!=='space')return;
+  if(profile.kind==='space'){if(profile.meets){if(profile.meets.bodies.every(m=>doc.nodes[m.body])){profile.meets.bodies.forEach(m=>node(m.body));found.push({id});}return;}if(profile.along){if(doc.nodes[profile.along.body]){node(profile.along.body);found.push({id});}return;}if(profile.on&&doc.nodes[profile.on.body]&&doc.sketches![profile.on.sketch]){sketch(profile.on.sketch);node(profile.on.body);found.push({id});}return;}
   otherBodies(profile).forEach(m=>node(m.body));if(profile.made?.some(m=>m.kind==='face'))found.push({id,...(source?{source}:{})});
  };
  const node=(id:string)=>{
@@ -75,16 +98,25 @@ function followers(doc:CadDocument,features:ReadonlySet<string>):{id:string;sour
   const face=faceEdgeSketch(doc,id);if(face){if(features.has(id)||otherBodies(face.profile).length)sketch(face.id,face.source);}else nodeSketchIds(n).forEach(key=>sketch(key));
  };
  doc.roots.forEach(node);
- for(const s of Object.values(doc.sketches??{}))if(!isFacePlane(s.plane))sketch(s.id);
+ for(const s of Object.values(doc.sketches??{}))if(!isFacePlane(s.plane)||s.plane.frame!==undefined)sketch(s.id);
  return found;
 }
 /**
- * The model with its sketches on the edges as they are now, and the sketches that changed: those of `features`, and every one
- * that uses edges of another body that has another shape since.
+ * The model with its sketches on the edges and face frames as they are now, and the sketches that changed: those of `features`,
+ * every one that uses edges of another body that has another shape since, and every face-path sketch whose body changed shape.
  */
-export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile|SpaceProfile>;kernel?:ExactKernelReport}>{
- const given=document,sketches=new Map<string,SketchDrawingProfile|SpaceProfile>(),wanted=new Set(features);let kernel:ExactKernelReport|undefined;
- for(const {id,source} of followers(document,wanted)){
+export async function followFaceEdges(document:CadDocument,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;solve?:SketchSolver}={}):Promise<{document:CadDocument;sketches:Map<string,SketchDrawingProfile|SpaceProfile>;faceFrames:Map<string,SketchFaceFrame>;kernel?:ExactKernelReport}>{
+ const given=document,sketches=new Map<string,SketchDrawingProfile|SpaceProfile>(),faceFrames=new Map<string,SketchFaceFrame>(),wanted=new Set(features);let kernel:ExactKernelReport|undefined;
+ for(const {id,source,facePath} of followers(document,wanted)){
+  if(facePath){
+   if(!faceSketchBehind(document,id))continue;
+   const target=document.sketches![id];
+   let resolved:Awaited<ReturnType<typeof resolveFaceSketchFrame>>;
+   try{resolved=await resolveFaceSketchFrame(document,host,id,options.signal);}catch(error){throw new Error(t`Sketch “${target.name}”: ${error instanceof Error?error.message:String(error)}`,{cause:error});}
+   kernel=resolved.kernel;faceFrames.set(id,resolved.frame);
+   document=withFreshSweeps({...document,sketches:{...document.sketches,[id]:{...target,plane:{...(target.plane as Extract<typeof target.plane,{face:string}>),frame:resolved.frame}}}});
+   continue;
+  }
   const laid=document.sketches![id];
   if(laid.profile.kind==='space'){
    if(!sketchBehind(document,id))continue;let read:Awaited<ReturnType<typeof followLaidCurve>>;
@@ -121,5 +153,5 @@ export async function followFaceEdges(document:CadDocument,host:ExactCommandHost
   else solved={...profile,made:next.made};
   sketches.set(id,solved);document=withFreshSweeps({...document,sketches:{...document.sketches,[id]:{...sketch,profile:solved}}});
  }
- return {document,sketches,...(kernel?{kernel}:{})};
+ return {document,sketches,faceFrames,...(kernel?{kernel}:{})};
 }

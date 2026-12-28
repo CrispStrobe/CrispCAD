@@ -33,11 +33,12 @@ export const sweepExpressions=(s:SweepInputs):string[]=>[s.diameter,s.wall,s.twi
 export const sweepInputs=({path,profile,diameter,wall,twist,scale}:SweepInputs):SweepInputs=>profile===undefined
  ?{path,diameter:diameter??10,...(wall===undefined||wall===''?{}:{wall})}
  :{path,profile,...(twist===undefined||twist===0?{}:{twist}),...(scale===undefined||scale===1?{}:{scale})};
+import type {FaceFrame} from './face-sketch.js';
 /** The CAD Script of a sweep as its sketches and parameters are now. */
-export function sweepSource(doc:CadDocument,s:SweepInputs):{source:string;version:2}{
+export function sweepSource(doc:CadDocument,s:SweepInputs,frameOverride?:FaceFrame,consumer?:string):{source:string;version:2}{
  const value=(v:FeatureScalar|undefined,unit?:'deg'|'scalar')=>v===undefined?undefined:featureValue(v,doc,unit);
- if(s.profile===undefined)return buildSketchPipeSource(doc,s.path,value(s.diameter)!,value(s.wall));
- return buildSketchSweepSource(doc,s.profile,s.path,{twist:value(s.twist,'deg'),scale:value(s.scale,'scalar')});
+ if(s.profile===undefined)return buildSketchPipeSource(doc,s.path,value(s.diameter)!,value(s.wall),frameOverride,consumer);
+ return buildSketchSweepSource(doc,s.profile,s.path,{twist:value(s.twist,'deg'),scale:value(s.scale,'scalar'),frameOverride,consumer});
 }
 /** Writes the scripts of sweeps again whose sketches or sizes have changed. `doc.nodes` gets new nodes; the old ones stay as they were. */
 export function refreshSweeps(doc:CadDocument):string[]{
@@ -45,7 +46,7 @@ export function refreshSweeps(doc:CadDocument):string[]{
  for(const node of Object.values(doc.nodes)){
   const sweep=sweepOf(node);if(!sweep||node.kind!=='code')continue;
   let made:ReturnType<typeof sweepSource>;
-  try{made=sweepSource(doc,sweep);}catch(error){throw new FeatureEvaluationError({source:'feature',id:node.id,message:`${node.name}: ${error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error)}`});}
+  try{made=sweepSource(doc,sweep,undefined,node.id);}catch(error){throw new FeatureEvaluationError({source:'feature',id:node.id,message:`${node.name}: ${error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error)}`});}
   if(made.source===node.program.source)continue;
   const next={...node,program:{...node.program,version:made.version,source:made.source}};delete next.display;
   if(next.physics){next.physics={...next.physics};delete next.physics.collisionAssembly;}

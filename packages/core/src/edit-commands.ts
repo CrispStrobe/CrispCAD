@@ -12,8 +12,11 @@ import type {CadDocument,Vec3} from './document.js';
 import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
-import {featureValue,isOpenProfile,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
-import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchPlane} from './features.js';
+import {featureValue,isFacePlane,isOpenProfile,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
+import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchFaceFrame,SketchPlane} from './features.js';
+import {faceSketchBehind} from './exact-feature.js';
+import {resolveFaceSketchFrame} from './face-edges.js';
+import type {ExactCommandHost} from './exact-commands.js';
 import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from './parameters.js';
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
 import {physicsMaterials} from './simulation.js';
@@ -38,10 +41,10 @@ export interface EditCommand {
  /** Canonical, absolute form of the command (ids, not the selection). */
  invocation:string;
  edits:boolean;
- /** Needs evaluated geometry (`drop`): run it with a host, inside `record`. */
+ /** Needs evaluated geometry (`drop`, or locating a path drawn on a face): run it with a host, inside `record`. */
  async?:true;
  /** Makes at most the commits the editor action makes. Async commands commit inside `record`. */
- run(session:CadSession,host?:EditHost,signal?:AbortSignal,record?:<T>(line:string,commit:()=>T)=>T):string|Promise<string>;
+ run(session:CadSession,host?:EditHost,signal?:AbortSignal,record?:<T>(line:string,commit:()=>T)=>T,exact?:ExactCommandHost):string|Promise<string>;
 }
 
 const quote=(value:string)=>/^[A-Za-z0-9_.:-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
@@ -320,9 +323,26 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    return matches[0].id;
   };
   const pathId=resolveSketch(names2[pipe?0:1]),profileId=pipe?undefined:resolveSketch(names2[0]),diameter:FeatureScalar=pipe?Number.isFinite(Number(names2[1]))?Number(names2[1]):names2[1]:0;
-  const inputs:SweepInputs=profileId===undefined?{path:pathId,diameter,...(wall===undefined?{}:{wall})}:{path:pathId,profile:profileId,twist,scale};check(()=>sweepSource(doc,inputs));
+  const inputs:SweepInputs=profileId===undefined?{path:pathId,diameter,...(wall===undefined?{}:{wall})}:{path:pathId,profile:profileId,twist,scale};
+  const pathSketch=doc.sketches![pathId];
+  const needsFaceFrame=isFacePlane(pathSketch.plane)&&(!pathSketch.plane.frame||faceSketchBehind(doc,pathId));
+  if(isFacePlane(pathSketch.plane)&&pathSketch.plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
+  if(!needsFaceFrame)check(()=>sweepSource(doc,inputs));
   const named=customName?['--name',quote(customName)]:[];
   const invocation=profileId===undefined?invocationOf('pipe',[...(editing?['edit',quote(editing)]:[]),quote(pathId),formatScalar(diameter),...(wall===undefined?[]:['--wall',formatScalar(wall)]),...named]):invocationOf('sweep-path',[...(editing?['edit',quote(editing)]:[]),quote(profileId),quote(pathId),...(twist?['--twist',formatScalar(twist)]:[]),...(scale!==1?['--scale',formatScalar(scale)]:[]),...named]);
+  if(needsFaceFrame){
+   return {invocation,edits:true,async:true,async run(target,_host,signal,record,exact){
+    if(!exact)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
+    const revision=target.state.revision,{frame,kernel}=await resolveFaceSketchFrame(target.state.document,exact,pathId,signal);
+    if(target.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+    const now=target.state.document,cur=now.sketches![pathId],trial:CadDocument={...now,sketches:{...now.sketches,[pathId]:{...cur,plane:{...(cur.plane as Extract<typeof cur.plane,{face:string}>),frame}}}};
+    check(()=>sweepSource(trial,inputs));
+    const frames=new Map<string,SketchFaceFrame>([[pathId,frame]]);
+    const commit=()=>target.withKernel(kernel,()=>{if(editing)target.editSweep(editing,inputs,customName,frames);return editing??target.addSweep(inputs,customName,[],frames);});
+    const madeId=record?record(invocation,commit):commit(),made=target.state.document.nodes[madeId].name,along=cur.name;
+    return profileId===undefined?t`Made ${made} along ${along}.`:t`Swept ${now.sketches![profileId].name} along ${along} into ${made}.`;
+   }};
+  }
   return {invocation,edits:true,run(target){
    if(editing)target.editSweep(editing,inputs,customName);const madeId=editing??target.addSweep(inputs,customName),made=target.state.document.nodes[madeId].name,along=doc.sketches![pathId].name;
    return profileId===undefined?t`Made ${made} along ${along}.`:t`Swept ${doc.sketches![profileId].name} along ${along} into ${made}.`;
@@ -487,8 +507,25 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
     else if(isWord(tokens[i],'upright')){settings.fixed=true;words.push('upright');}
     else throw new Error(usage);
    }
+   const pathSketch=matches[0];
+   if(isFacePlane(pathSketch.plane)&&pathSketch.plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
+   const needsFaceFrame=isFacePlane(pathSketch.plane)&&(!pathSketch.plane.frame||faceSketchBehind(doc,pathSketch.id));
+   const invocation=invocationOf('pattern',[quote(source),'path',quote(settings.path),formatScalar(settings.count),...words]);
+   if(needsFaceFrame){
+    return {invocation,edits:true,async:true,async run(target,_host,signal,record,exact){
+     if(!exact)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
+     const revision=target.state.revision,{frame,kernel}=await resolveFaceSketchFrame(target.state.document,exact,settings.path,signal);
+     if(target.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+     const now=target.state.document,cur=now.sketches![settings.path],trial:CadDocument={...now,sketches:{...now.sketches,[settings.path]:{...cur,plane:{...(cur.plane as Extract<typeof cur.plane,{face:string}>),frame}}}};
+     check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},trial));
+     const frames=new Map<string,SketchFaceFrame>([[settings.path,frame]]);
+     const commit=()=>target.withKernel(kernel,()=>target.patternBody(source,settings,frames));
+     const id=record?record(invocation,commit):commit(),sourceName=now.nodes[source]?.name??source;
+     return t`Patterned ${sourceName} along ${cur.name} (${String(settings.count)} instances): ${target.state.document.nodes[id].name}.`;
+    }};
+   }
    check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
-   return {invocation:invocationOf('pattern',[quote(source),'path',quote(settings.path),formatScalar(settings.count),...words]),edits:true,run(target){
+   return {invocation,edits:true,run(target){
     const {nodes,sketches}=target.state.document,sourceName=nodes[source]?.name??source,along=sketches![settings.path].name,id=target.patternBody(source,settings);
     return t`Patterned ${sourceName} along ${along} (${String(settings.count)} instances): ${target.state.document.nodes[id].name}.`;
    }};

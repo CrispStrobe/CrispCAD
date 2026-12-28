@@ -20,12 +20,13 @@ import type {CadDocument, Vec3} from './document.js';
 import {evaluateExpression, evaluateParameters} from './parameters.js';
 import {evaluateExactFeature,exactFeatureExpressions} from './exact-feature.js';
 import {validFacePlane,FACE_SKETCH_DOCUMENT_VERSION,checkFaceSketchFeature} from './face-sketch.js';
+import type {FaceFrame} from './face-sketch.js';
 import {hasTextAlong,otherBodies} from './sketch-made.js';
 import {checkFollowedBodies} from './followed-bodies.js';
 import {hasEdgeLine,hasSpaceRules,hasSpaceWays,checkSpaceProfile,mapSpaceScalars,pathPoints,spacePath,spaceScalars} from './space-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import {sweepExpressions,sweepSketchIds} from './sweep-feature.js';
-import {EDGE_LINE_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {EDGE_LINE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
@@ -38,11 +39,15 @@ import type {Quantity, ParameterUnit} from './parameters.js';
 /** A literal or bounded expression, never an executable script or a triangle index. */
 export type FeatureScalar = number | string;
 export type SketchPlane = 'XY' | 'XZ' | 'YZ';
+/** Resolved flat face frame in the un-placed (shape) frame of `body` (document version 113). */
+export interface SketchFaceFrame {body:string;origin:Vec3;u:Vec3;v:Vec3;n:Vec3;was:string}
 /** Since document version 62 (face-sketch.ts): a flat face of a body, by its stable face name. Origin and directions
  * follow from the face by a fixed rule (faceSketchFrame); a sketch on a face is made solid by an exact `extrude` or `cut`. */
 export interface SketchFacePlane {face:string;
   /** Since document version 95 (curved-sketch.ts): the sketch touches a curved face near this point, given in the frame of what made the face. */
-  at?:[number,number,number]}
+  at?:[number,number,number];
+  /** Since document version 113: cached flat face frame so patterns, pipes and sweeps follow a line drawn on a face. */
+  frame?:SketchFaceFrame}
 /** Since document version 83 (PLAN.md P44g): a reusable offset/angled construction plane. */
 export interface DatumPlane {
   version:1;
@@ -138,7 +143,7 @@ export function patternExpressions(settings:PatternSettings):string[]{
   const values=settings.mode==='path'?[settings.count,settings.spacing,settings.start]:settings.mode==='linear'?[settings.count,settings.spacing]:[settings.count,...settings.center,settings.sweep];
   return values.filter((value):value is string=>typeof value==='string');
 }
-export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument){
+export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument,faceFrame?:FaceFrame){
   try{
     const settings=node.pattern;
     if(record(settings)&&settings.mode==='path'){
@@ -146,7 +151,7 @@ export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument)
       if(!sketch)throw new Error(t('Choose a line for the copies'));
       if(!Object.keys(settings).every(key=>['mode','count','path','spacing','start','reverse','fixed'].includes(key))||reverse!==undefined&&reverse!==true||fixed!==undefined&&fixed!==true)throw new Error(t('Choose a pattern type and an X, Y or Z axis'));
       if(!Number.isInteger(count)||count<2||count>64)throw new Error(t('Pattern count must be a whole number from 2 to 64'));
-      return {mode:'path' as const,count,moves:movesAlong(sketchCurve(doc,sketch).path,{count,...(spacing===undefined?{}:{spacing:featureValue(spacing,doc)}),...(start===undefined?{}:{start:featureValue(start,doc)}),reverse,fixed})};
+      return {mode:'path' as const,count,moves:movesAlong(sketchCurve(doc,sketch,faceFrame,node.id).path,{count,...(spacing===undefined?{}:{spacing:featureValue(spacing,doc)}),...(start===undefined?{}:{start:featureValue(start,doc)}),reverse,fixed})};
     }
     if(!record(settings)||!['linear','circular'].includes(settings.mode)||!['X','Y','Z'].includes(settings.axis))
       throw new Error(t('Choose a pattern type and an X, Y or Z axis'));
@@ -347,6 +352,7 @@ export function checkFeatures(doc:CadDocument) {
         throw new Error(t('Invalid sketch artwork link'));
       if(isFacePlane(sketch.plane)&&doc.version<FACE_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a face require document version 62'));
       if(isFacePlane(sketch.plane)&&sketch.plane.at!==undefined&&doc.version<CURVED_SKETCH_DOCUMENT_VERSION)throw new Error(t('Sketches on a curved face require document version 95'));
+      if(isFacePlane(sketch.plane)&&sketch.plane.frame!==undefined&&doc.version<FACE_PATH_DOCUMENT_VERSION)throw new Error(t('Paths on a face require document version 113'));
       if(isDatumPlane(sketch.plane)){
         if(doc.version<DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION)throw new Error(t('Sketches on a datum plane require document version 83'));
         if(!doc.datumPlanes||!Object.hasOwn(doc.datumPlanes,sketch.plane.datum))throw new Error(t`Datum plane not found: ${sketch.plane.datum}`);

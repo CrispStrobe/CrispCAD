@@ -25,7 +25,7 @@ import {rotationMatrix} from './fasteners.js';
 import {moveMatrix} from './pattern-path.js';
 import {describeFaceName,isExactFaceName,splitExactFaceName} from './exact-edge-references.js';
 import {isOpenProfile,evaluatePattern,evaluateMirror,featureValue} from './features.js';
-import type {FeatureScalar,PlanarSketch,SketchFacePlane} from './features.js';
+import type {FeatureScalar,PlanarSketch,SketchFaceFrame,SketchFacePlane} from './features.js';
 import {constructionInputs} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 
@@ -55,19 +55,33 @@ export const needsFaceSketchVersion=(feature:object&{operation?:unknown}):boolea
 export const documentUsesFaceSketches=(doc:Pick<CadDocument,'sketches'|'nodes'>):boolean=>
  Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object')||Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&needsFaceSketchVersion(node));
 
-/** A face plane as given: one stable face name. */
+const finiteVec3=(v:unknown,max=1e6):v is Vec3=>Array.isArray(v)&&v.length===3&&v.every(x=>typeof x==='number'&&Number.isFinite(x)&&Math.abs(x)<=max);
+const unitish=(v:unknown):v is Vec3=>finiteVec3(v,2)&&Math.hypot(v[0],v[1],v[2])>1e-6;
+/** Validated cached flat face frame on a SketchFacePlane (document version 113). */
+export function validFaceFrame(v:unknown):v is SketchFaceFrame{
+ if(!v||typeof v!=='object'||Array.isArray(v))return false;
+ const {body,origin,u,v:vy,n,was,...rest}=v as Partial<SketchFaceFrame>;
+ return typeof body==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(body)&&typeof was==='string'&&was.length>0&&was.length<=200&&finiteVec3(origin)&&unitish(u)&&unitish(vy)&&unitish(n)&&!Object.keys(rest).length;
+}
+/** A face plane as given: one stable face name, optional curved spot, or optional resolved flat face frame. */
 export function checkFacePlane(plane:unknown):SketchFacePlane{
  if(!plane||typeof plane!=='object'||Array.isArray(plane)||!validFacePlane(plane))
   throw new Error(t('A sketch lies on XY, XZ, YZ or on a face given by its name.'));
- return {face:plane.face,...(plane.at?{at:[...plane.at]}:{})};
+ return {face:plane.face,...(plane.at?{at:[...plane.at]}:{}),...(plane.frame?{frame:{body:plane.frame.body,origin:[...plane.frame.origin] as Vec3,u:[...plane.frame.u] as Vec3,v:[...plane.frame.v] as Vec3,n:[...plane.frame.n] as Vec3,was:plane.frame.was}}:{})};
 }
 export function validFacePlane(plane:object):plane is SketchFacePlane{
- const {face,at,...rest}=plane as Partial<SketchFacePlane>;
- return isExactFaceName(face)&&!Object.keys(rest).length&&(at===undefined?!('at' in plane):Array.isArray(at)&&at.length===3&&at.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e6));
+ const {face,at,frame,...rest}=plane as Partial<SketchFacePlane>;
+ if(!isExactFaceName(face)||Object.keys(rest).length)return false;
+ const atOk=at===undefined?!('at' in plane):finiteVec3(at);
+ const frameOk=frame===undefined?!('frame' in plane):at===undefined&&validFaceFrame(frame);
+ return atOk&&frameOk;
 }
 /** Whether a document holds what only version 95 can: a sketch on a curved face. */
 export const documentUsesCurvedSketches=(doc:Pick<CadDocument,'sketches'|'nodes'>):boolean=>
  Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object'&&'at' in sketch.plane)||Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&node.projected!==undefined);
+/** Whether a document holds what only version 113 can: a flat face sketch with a resolved frame for paths/pipes/patterns. */
+export const documentUsesFacePathFrames=(doc:Pick<CadDocument,'sketches'>):boolean=>
+ Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object'&&'face' in sketch.plane&&sketch.plane.frame!==undefined);
 
 /** Validated settings of `extrude` and `cut`, with the size resolved. */
 export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;size:FeatureScalar;sketchId?:unknown;through?:unknown;projected?:unknown},doc:Pick<CadDocument,'parametric'>):{operation:FaceSketchOperation;size:number;sketchId:string;through?:true;projected?:true}{
@@ -193,4 +207,43 @@ export function flatFaceOf(pieces:readonly {surface:string;point:readonly number
 /** The top-level body a face belongs to (the root whose construction holds its leaf), or undefined. */
 export function faceSketchBody(doc:CadDocument,name:string):string|undefined{
  return doc.roots.find(root=>{try{faceLeafPlacement(doc,root,name);return true;}catch{return false;}});
+}
+const round10=(v:number)=>{const r=Math.round(v*1e10)/1e10;return Object.is(r,-0)?0:r;};
+const roundVec=(v:Vec3):Vec3=>[round10(v[0]),round10(v[1]),round10(v[2])];
+/** Applies an affine placement to a face frame (directions normalized, origin transformed). */
+export function placeFaceFrame(frame:FaceFrame,{m,d}:Affine):FaceFrame{
+ return {origin:apply(m,frame.origin).map((v,i)=>v+d[i]) as Vec3,u:tidy(unit(apply(m,frame.u))),v:tidy(unit(apply(m,frame.v))),n:tidy(unit(apply(m,frame.n)))};
+}
+/** Where the frame that `body` is placed in lies, as seen inside `consumer`'s local frame (or in world coordinates when `consumer` is omitted). */
+export function relativeBodyPlacement(doc:CadDocument,body:string,consumer?:string):Affine{
+ if(!consumer)return placementAround(doc,body);
+ let place=IDENTITY;
+ for(let child=body,guard=0;!doc.roots.includes(child)&&guard<64;guard++){
+  const parent=Object.values(doc.nodes).find(node=>constructionInputs(node).includes(child));if(!parent)break;
+  if(parent.id===consumer)return place;
+  place=then(own(parent.transform),place);child=parent.id;
+ }
+ return then(placementBack(placementAround(doc,consumer)),place);
+}
+/** Converts a flat face's frame on `body` (as read by the exact kernel on `bodyAlone`) into `body`'s un-moved, un-rotated frame so rigid moves/rotations follow immediately. */
+export function localFaceFrame(doc:CadDocument,body:string,face:string,faceOnBody:FaceOnBody,was:string):SketchFaceFrame{
+ const placed=faceSketchFrame(doc,body,face,faceOnBody);
+ const back=placementBack(own({...doc.nodes[body].transform,scale:[1,1,1]}));
+ const {origin,u,v,n}=placeFaceFrame(placed,back);
+ return {body,origin:roundVec(origin),u:roundVec(u),v:roundVec(v),n:roundVec(n),was};
+}
+/** Transforms a stored `SketchFaceFrame` from its body's un-placed frame into the consumer's local frame (or world frame). */
+export function worldFaceFrame(doc:CadDocument,frame:SketchFaceFrame,consumer?:string):FaceFrame{
+ const node=doc.nodes[frame.body];
+ if(!node)return {origin:[...frame.origin] as Vec3,u:[...frame.u] as Vec3,v:[...frame.v] as Vec3,n:[...frame.n] as Vec3};
+ return placeFaceFrame(frame,then(relativeBodyPlacement(doc,frame.body,consumer),own({...node.transform,scale:[1,1,1]})));
+}
+/** The body currently holding a face-plane sketch's face: prefers the top-level root unless `avoid(root)` is true (e.g. a combined body that itself uses the sketch), falling back to `plane.frame.body`. */
+export function facePathBody(doc:CadDocument,plane:SketchFacePlane,avoid?:(bodyId:string)=>boolean):string|undefined{
+ const root=faceSketchBody(doc,plane.face);
+ if(root&&!avoid?.(root))return root;
+ if(plane.frame?.body&&doc.nodes[plane.frame.body]){
+  try{faceLeafPlacement(doc,plane.frame.body,plane.face);return plane.frame.body;}catch{/* Face no longer on stored body. */}
+ }
+ return root;
 }

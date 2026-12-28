@@ -604,18 +604,18 @@ async function resolveEdgeGroupChoice(session:CadSession,host:ExactCommandHost,p
 export async function recomputeExactFeatures(session:CadSession,host:ExactCommandHost,features:readonly string[],options:{signal?:AbortSignal;record?:CommitWrapper;invocation?:string;/** Solves sketches whose face edges have moved. */solve?:SketchSolver}={}):Promise<ExactEditOutput>{
  const invocation=options.invocation??'recompute exact all';
  if(!features.length&&!behindPlaneSketches(session.state.document).length)return {output:t('Every exact feature is up to date.'),edited:false,invocation};
- const revision=session.state.revision,before=new Set(staleExactFeatures(session.state.document)),names=await currentEdgeNames(session,host,features,options.signal),{document,sketches,kernel}=await followFaceEdges(withEdgeNames(session.state.document,names),host,features,options);
- const followed=[...sketches.keys()].map(id=>document.sketches![id].name),moved=followed.length?[t`Sketches on edges of bodies read again: ${followed.join(', ')}`]:[];
+ const revision=session.state.revision,before=new Set(staleExactFeatures(session.state.document)),names=await currentEdgeNames(session,host,features,options.signal),{document,sketches,faceFrames,kernel}=await followFaceEdges(withEdgeNames(session.state.document,names),host,features,options);
+ const followed=[...new Set([...sketches.keys(),...faceFrames.keys()])].map(id=>document.sketches![id].name),moved=followed.length?[t`Sketches on edges of bodies read again: ${followed.join(', ')}`]:[];
  // A sketch that followed an edge can put features out of date that were not, and the other way round.
  const now=new Set(staleExactFeatures(document)),wanted=[...features.filter(id=>now.has(id)||!before.has(id)),...[...now].filter(id=>!before.has(id)&&!features.includes(id))];
  if(!wanted.length&&kernel){
   if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
-  (options.record??plain)(invocation,()=>session.withKernel(kernel,()=>session.setExactFeatureDisplays([],sketches)));
+  (options.record??plain)(invocation,()=>session.withKernel(kernel,()=>session.setExactFeatureDisplays([],sketches,faceFrames)));
   return {output:moved.join('\n')||t('Every exact feature is up to date.'),edited:true,kernel,invocation};
  }
  const result=displayResult(await host.run({operation:'feature-display',document,bodies:wanted},options.signal));
  if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Recompute the exact features again.'));
- (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display,...(names.has(id)?{edges:names.get(id)!}:{})})),sketches)));
+ (options.record??plain)(invocation,()=>session.withKernel(result.kernel,()=>session.setExactFeatureDisplays(result.features.map(({id,display})=>({id,display,...(names.has(id)?{edges:names.get(id)!}:{})})),sketches,faceFrames)));
  return {output:[t`Recomputed exact features (${kernelLabel(result.kernel)}):`,...featureLines(result),...moved].join('\n')+timingLine(result.timing).join(''),edited:true,kernel:result.kernel,invocation};
 }
 

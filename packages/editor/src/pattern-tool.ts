@@ -4,7 +4,7 @@
 // wireframe instance boxes live while dragging and the real pattern on release. Uses the same
 // `patternBody` / `editPattern` commands as the terminal, MCP and CLI, one Undo step.
 import {bodyUsesSketch,evaluatePattern,featureValue,moveMatrix,nearestOnPath,nodeSketchIds,pathIsClosed,pathLength,pathPoints,sketchCurve,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,FeatureScalar,PathPatternSettings,PatternSettings,PlanarSketch,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactKernelReport,FeatureScalar,PathPatternSettings,PatternSettings,PlanarSketch,SketchFaceFrame,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh} from '@brickwright/cad-geometry';
 import {operationScalar} from './body-operation-panel.js';
 import type {BodyParts} from './body-parts.js';
@@ -31,6 +31,9 @@ export interface PatternToolOptions {
  readonly sweep?:FeatureScalar;
  readonly along?:AlongLine;
  readonly center?:Record<'X'|'Y'|'Z',FeatureScalar>;
+ /** Resolved flat face frames for face-attached sketches not yet committed on the document. */
+ readonly faceFrames?:ReadonlyMap<string,SketchFaceFrame>;
+ readonly faceKernel?:ExactKernelReport;
  restart(model:ToolModel):void;
 }
 
@@ -303,8 +306,10 @@ export function patternTool(options:PatternToolOptions):ToolModel{
     ?{axis:axisSelect.value as 'X'|'Y'|'Z',count:countVal,mode:'linear',spacing:value}
     :{axis:axisSelect.value as 'X'|'Y'|'Z',count:countVal,mode:'circular',sweep:value,
       center:[operationScalar(centerInputs.get(first)!.input),operationScalar(centerInputs.get(second)!.input)]};
-   if(previous)target.editPattern(id,settings);
-   else target.patternBody(id,settings);
+   const chosenFrame=settings.mode==='path'?options.faceFrames?.get(settings.path):undefined;
+   const frames=chosenFrame&&settings.mode==='path'?new Map<string,SketchFaceFrame>([[settings.path,chosenFrame]]):undefined;
+   const commit=()=>{if(previous)target.editPattern(id,settings,frames);else target.patternBody(id,settings,frames);};
+   if(frames&&options.faceKernel)target.withKernel(options.faceKernel,commit);else commit();
   },
  };
 }

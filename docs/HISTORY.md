@@ -11,6 +11,13 @@ Newest first.
 
 ## 2026-12-28
 
+### Patterns, pipes and sweeps along lines drawn on a face (v113), and P52 parity audit
+
+- **Face-attached sketch paths (`FACE_PATH_DOCUMENT_VERSION = 113`):** Flat face sketches (`SketchFacePlane`) now store a resolved local `frame?: SketchFaceFrame` (`body`, `origin`, `u`, `v`, `n`, `was`) when used as a path for `pattern ... path`, `pipe`, or `sweep-path` (curved faces remain refused cleanly). Rigid moves and rotations of the face's body (or a parent union) follow synchronously on both kernels via `worldFaceFrame` / `relativeBodyPlacement` (without double-transforming inside combined bodies or self-patterns). Shape, parameter, and exact-feature edits (such as box resize or `offset-faces`) mark the face sketch behind via `faceSketchBehind` / `behindPlaneSketches`, evaluate live on the exact B-rep kernel (`liveFacePathFrame` in `packages/exact/src/lower-document.ts`), and sync back to Manifold via `followFaceEdges` / `recomputeExactFeatures`.
+- **Editor & commands:** `pipe`, `sweep-path`, and `pattern ... path` resolve unframed or behind flat face sketches via `resolveFaceSketchFrame` and commit `plane.frame` alongside the feature in one Undo step. `patternTool`, `mountLoftSweepPanel`, `saved-curves.ts`, and the inspector Sketches list (`Pipe along it`) all support flat face paths with live preview and German translations (`npm run check:i18n` green). Added `FACE_PATH_DOCUMENT_VERSION` round-trip verification in `scripts/verify-brickwright.mjs`.
+- **Tests:** `tests/face-path.test.ts` (5/5 dual-kernel tests), `tests/path-pattern.test.ts` (14/14), `tests/face-sketch.test.ts` (10/10), `tests/face-loft.test.ts` (10/10), and Playwright `tests/browser/path-pattern.spec.ts` + `tests/browser/sweep.spec.ts` (8/8 on `chromium` + `ipad`).
+- **P52 parity audit:** Audited CrispCAD (v113) against Onshape, SketchUp, and CrispWright; replaced the finished P52 items in `docs/PLAN.md` with seven scoped next parity items.
+
 ### Saved view section planes, pattern auto-framing, tool status hints, and Command palette audit (P52)
 
 - **Saved views keep the section plane:** `SavedView` in `packages/editor/src/view-state.ts` now stores an optional validated `SectionPlaneState` (`normal`, `offset`, `showPlane`). `mountSectionAnalysisPanel` exposes `state` and `restore(spec)`, and `mountViewsPanel` captures the active section plane when saving a view and restores or clears it when recalling one (never touching model undo history). Covered in `tests/view-state.test.ts` and `tests/browser/views.spec.ts` (`chromium` + `ipad`).

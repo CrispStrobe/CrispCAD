@@ -1,20 +1,22 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // The Sweep along path panel: a pipe or an outline along the line of a sketch or a curve through space. What it makes follows
 // its line. Lofts have their own (loft-through-panel.ts).
-import {createCadSession,isOpenProfile,sketchCurve,sweepInputs,sweepOf,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,FeatureScalar,SweepInputs} from '@brickwright/cad-core';
+import {createCadSession,faceSketchBehind,isFacePlane,isOpenProfile,resolveFaceSketchFrame,sketchCurve,sweepInputs,sweepOf,t} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactCommandHost,ExactKernelReport,FaceFrame,FeatureScalar,SketchFaceFrame,SweepInputs} from '@brickwright/cad-core';
 import {operationScalar} from './body-operation-panel.js';
 import {iconButton} from './icons.js';
 import type {ToolPreview} from './tool-preview.js';
 
 export interface LoftSweepPanelOptions {
  readonly session:CadSession;
+ readonly exact?:()=>ExactCommandHost;
  readonly say:(message:string)=>void;
  /** The body as triangles in the world, from the mesh kernel. */
  readonly build:(doc:CadDocument)=>Promise<{positions:ArrayLike<number>;indices:ArrayLike<number>}|undefined>;
  readonly preview:(shape:ToolPreview|undefined,instead?:string)=>void;
 }
 const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text='')=>{const e=document.createElement(tag);if(className)e.className=className;if(text)e.textContent=text;return e;};
+const DUMMY_FRAME:FaceFrame={origin:[0,0,0],u:[1,0,0],v:[0,1,0],n:[0,0,1]};
 
 export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOptions){
  const {session}=options,panel=el('section','align-panel loft-panel'),head=el('div','align-panel-head'),title=el('strong'),body=el('div','align-panel-grid'),err=el('p','hint');
@@ -26,9 +28,26 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
  /** A new one along `path` (and the same along `also`, until another path is chosen), or the sweep `id` to change. */
  function open(path?:string,id?:string,also:readonly string[]=[]){
   const doc=session.state.document,was=id?sweepOf(doc.nodes[id]):undefined;if(id&&!was)throw new Error(t('Select a pipe or sweep that follows a line'));
-  const all=Object.values(doc.sketches??{}),lines=all.filter(s=>works(()=>sketchCurve(doc,s))),outlines=all.filter(s=>!isOpenProfile(s.profile));
+  const all=Object.values(doc.sketches??{}),lines=all.filter(s=>isFacePlane(s.plane)?!s.plane.at&&works(()=>sketchCurve(doc,s,DUMMY_FRAME)):works(()=>sketchCurve(doc,s))),outlines=all.filter(s=>!isOpenProfile(s.profile));
   body.replaceChildren();err.textContent='';revision=session.state.revision;title.textContent=was?t('Edit sweep'):t('Sweep along path');panel.setAttribute('aria-label',title.textContent);panel.hidden=false;
   if(!lines.length){err.textContent=t('Draw a path sketch first, then sweep along it.');return;}
+  const resolved=new Map<string,{frame:SketchFaceFrame;kernel:ExactKernelReport}>();
+  const ensureFaceFrames=async(pathIds:readonly string[]):Promise<{frames:Map<string,SketchFaceFrame>;kernel?:ExactKernelReport}>=>{
+   const frames=new Map<string,SketchFaceFrame>(),now=session.state.document;let kernel:ExactKernelReport|undefined;
+   for(const key of new Set(pathIds)){
+    const sketch=now.sketches?.[key];if(!sketch||!isFacePlane(sketch.plane))continue;
+    if(sketch.plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
+    if(sketch.plane.frame&&!faceSketchBehind(now,key))continue;
+    let found=resolved.get(key);
+    if(!found){
+     if(!options.exact)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
+     found=await resolveFaceSketchFrame(now,options.exact(),key);
+     resolved.set(key,found);
+    }
+    frames.set(key,found.frame);kernel=found.kernel;
+   }
+   return {frames,kernel};
+  };
   const labelled=(text:string,control:HTMLElement)=>{const label=el('label');label.append(el('span','',text),control);return label;};
   const number=(value:FeatureScalar|undefined)=>{const input=el('input');input.type='text';input.inputMode='decimal';input.value=value===undefined?'':String(value);input.oninput=()=>preview();return input;};
   const prof=el('select'),rail=el('select');prof.append(new Option(t('Round pipe'),''));for(const s of outlines)prof.append(new Option(s.name,s.id));for(const s of lines)rail.append(new Option(s.name,s.id));
@@ -43,16 +62,22 @@ export function mountLoftSweepPanel(parent:HTMLElement,options:LoftSweepPanelOpt
    timer=setTimeout(()=>{void (async()=>{
     const trial=createCadSession(session.state.document);
     try{
-     const made=id??trial.addSweep(inputs(),undefined,more()),all=id?[id]:trial.state.selection;if(id)trial.editSweep(id,inputs());const {roots:_roots,joints:_joints,tracers:_tracers,assembly:_assembly,drawings:_drawings,...rest}=trial.state.document,mesh=await options.build({...rest,nodes:Object.fromEntries(all.map(key=>[key,trial.state.document.nodes[key]])),roots:[...all]} as CadDocument);
+     const extra=more(),{frames}=await ensureFaceFrames([rail.value,...extra]);
+     if(mine!==ticket||panel.hidden)return;
+     const made=id??trial.addSweep(inputs(),undefined,extra,frames),all=id?[id]:trial.state.selection;if(id)trial.editSweep(id,inputs(),undefined,frames);const {roots:_roots,joints:_joints,tracers:_tracers,assembly:_assembly,drawings:_drawings,...rest}=trial.state.document,mesh=await options.build({...rest,nodes:Object.fromEntries(all.map(key=>[key,trial.state.document.nodes[key]])),roots:[...all]} as CadDocument);
      if(mine!==ticket||panel.hidden||!mesh)return;options.preview({positions:Array.from(mesh.positions),indices:Array.from(mesh.indices),lines:[],look:'shaded'},id);panel.dataset.preview='shown';
     }catch(error){if(mine===ticket&&!panel.hidden){options.preview(undefined);wrong(error);}}finally{trial.dispose();}
    })();},120);
   }
   prof.onchange=rail.onchange=preview;
-  apply.onclick=()=>{try{
+  apply.onclick=()=>{void (async()=>{try{
+   apply.disabled=true;
+   const extra=more(),{frames,kernel}=await ensureFaceFrames([rail.value,...extra]);
    if(session.state.revision!==revision)throw new Error(t('The model changed. Close and reopen this dialog before applying.'));
-   const made=id??session.addSweep(inputs(),undefined,more());if(id)session.editSweep(id,inputs());options.say(t`Created sweep ${session.state.document.nodes[made].name}.`);hide();
-  }catch(error){wrong(error);}};
+   const commit=()=>{const made=id??session.addSweep(inputs(),undefined,extra,frames);if(id)session.editSweep(id,inputs(),undefined,frames);return made;};
+   const made=kernel?session.withKernel(kernel,commit):commit();
+   options.say(t`Created sweep ${session.state.document.nodes[made].name}.`);hide();
+  }catch(error){wrong(error);}finally{apply.disabled=false;}})();};
   body.append(labelled(t('Profile'),prof),labelled(t('Path'),rail),...pipeFields,...sweepFields,apply);preview();
  }
  function hide(){if(panel.hidden)return;ticket++;if(timer!==undefined)clearTimeout(timer);panel.hidden=true;options.preview(undefined);}

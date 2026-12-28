@@ -12,8 +12,8 @@ import {domeFace} from './dome-faces.js';
 import {halfSpace,hasSplitFaces,keepPieces,offsetPieces,pieceFaces,splitFaceName,splitFaces,wholeFace} from './split-faces.js';
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline} from '@brickwright/cad-core';
-import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
+import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline,bodyUsesSketch,facePathBody,faceSketchFrame,flatFaceOf,isFacePlane,placeFaceFrame,relativeBodyPlacement,sweepSource} from '@brickwright/cad-core';
+import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,FaceFrame,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {meshSolid,smoothMeshSolid} from './mesh-solid.js';
@@ -311,6 +311,16 @@ function lowerNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
 function noteAll(to:FaceNotes,from:Pick<FaceNotes,'origins'|'old'|'unsteady'>):void{
  for(const [name,origin] of from.origins)to.origins.set(name,origin);for(const [name,now] of from.old)to.old.set(name,now);if(from.unsteady)to.unsteady=true;
 }
+/** Live flat face frame in `consumerId`'s local evaluation frame, read directly from the exact B-rep of the face's body. */
+function liveFacePathFrame(k:ExactKernel,doc:CadDocument,consumerId:string,sketch:PlanarSketch,lowerBody:(body:string)=>ExactSolid):FaceFrame|undefined{
+ if(!isFacePlane(sketch.plane))return undefined;
+ if(sketch.plane.at)throw new ExactKernelError('invalid-input',t('A sketch on a curved face cannot be used as a path.'));
+ const face=sketch.plane.face,body=facePathBody(doc,sketch.plane,root=>bodyUsesSketch(doc,root,sketch.id));
+ if(!body||!doc.nodes[body])return undefined;
+ const faces=k.topology(lowerBody(body)).faces.filter(f=>f.name===face);
+ const found=flatFaceOf(faces,()=>describeFaceName(doc,face));
+ return placeFaceFrame(faceSketchFrame(doc,body,face,found),relativeBodyPlacement(doc,body,consumerId));
+}
 function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:Map<string,ExactSolid>,limits:ExactFeatureLimits|undefined,named:boolean,breps:BrepCache|undefined,notes:FaceNotes,checks:LoweringChecks|undefined):ExactSolid{
  const key=named?'named:'+id:id,node=doc.nodes[id] as SolidNode;
  let solid:ExactSolid,script:{shape:CodeShape;names:ScriptNames}|undefined,smoothed:ExactSolid|undefined;
@@ -322,9 +332,20 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    // A standard hole: the same profile Manifold revolves; SMLib makes its walls true cylinders and cones.
    case 'hole':{const profile=holeProfile(node);solid=k.revolve(k.profile.polygon([profile]),360);if(named)solid=nameRevolved(k,solid,polygonSource(profile),false);break;}
    case 'code':{
-    const kept=breps?.script(node.program);
+    let program=node.program,rebuilt=false;
+    if(node.sweep){
+     const pathSketch=doc.sketches?.[node.sweep.path];
+     if(pathSketch&&isFacePlane(pathSketch.plane)){
+      const liveFrame=liveFacePathFrame(k,doc,id,pathSketch,body=>lowerNode(k,doc,body,bodyId,cache,limits,true,breps,notes,checks));
+      if(liveFrame){
+       const made=sweepSource(doc,node.sweep,liveFrame,id);
+       if(made.source!==program.source){program={...program,version:made.version,source:made.source};rebuilt=true;}
+      }
+     }
+    }
+    const kept=rebuilt?undefined:breps?.script(program);
     if(kept){if(named){script=kept;solid=kept.solid;}else solid=k.nameFaces(kept.solid,k.topology(kept.solid).faces.map(()=>''));break;}
-    const {shape}=compileCode(node.program),names=named?scriptNames(shape):undefined;
+    const {shape}=compileCode(program),names=named?scriptNames(shape):undefined;
     const lowered=lowerCodeShape(k,shape,names);if(names)script={shape,names};
     if(!lowered)throw new ExactKernelError('invalid-input','Code produces no printable solid.');
     solid=lowered;break;
@@ -395,7 +416,9 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'pattern':{
     if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
-    const pattern=evaluatePattern(node,doc),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
+    const pathSketch=node.pattern.mode==='path'?doc.sketches?.[node.pattern.path]:undefined;
+    const liveFrame=pathSketch&&isFacePlane(pathSketch.plane)?liveFacePathFrame(k,doc,id,pathSketch,body=>lowerNode(k,doc,body,bodyId,cache,limits,true,breps,notes,checks)):undefined;
+    const pattern=evaluatePattern(node,doc,liveFrame),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
     if(pattern.mode==='path'){
      for(const {axis,angle,from,to} of pattern.moves){const by=to.map((v,i)=>v-from[i]) as [number,number,number],turned=angle?k.rotate(source,axis,angle,from):source;copies.push(k.translate(turned,by));}
     }else if(pattern.mode==='linear'){

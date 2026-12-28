@@ -20,20 +20,20 @@ import {t} from './i18n.js';
 import {geometrySignature} from './hash.js';
 import {sketchPath,sketchPlaneFrame} from './loft-sweep.js';
 import {loftKey,nodeSketchIds} from './loft-feature.js';
-import {followBody,sketchHome} from './followed-bodies.js';
+import {bodyUsesSketch,followBody,sketchHome} from './followed-bodies.js';
 import {otherBodies} from './sketch-made.js';
 import type {MeetingCurve} from './space-curve.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
-import {evaluateDatumPlane,featureValue,FeatureEvaluationError,isDatumPlane} from './features.js';
+import {evaluateDatumPlane,featureValue,FeatureEvaluationError,isDatumPlane,isFacePlane} from './features.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
-import {FACE_SKETCH_DOCUMENT_VERSION} from './face-sketch.js';
+import {FACE_SKETCH_DOCUMENT_VERSION,facePathBody} from './face-sketch.js';
 import {CURVED_SKETCH_DOCUMENT_VERSION} from './document-version.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
@@ -409,7 +409,7 @@ function subtreeOf(doc:CadDocument,whole=false){
   if(n.kind==='code')delete entry.sweep;
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
   // A pattern along a line is known by that line where it lies.
-  if(n.kind==='pattern'&&n.pattern.mode==='path'){const line=doc.sketches?.[n.pattern.path];let path:unknown=null;try{if(line)path=sketchPath(doc,line).path;}catch{/* Told when it is built. */}entry.pattern={...n.pattern,path};}
+  if(n.kind==='pattern'&&n.pattern.mode==='path'){const line=doc.sketches?.[n.pattern.path];let path:unknown=null;try{if(line)path=sketchPath(doc,line,undefined,key).path;}catch{/* Told when it is built. */}entry.pattern={...n.pattern,path,...(line&&sketchBehind(doc,line.id)?{behind:true}:{})};}
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(k=>visit(k));
   if(n.kind==='boolean')entry.inputs=n.inputs.map(k=>visit(k));
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);
@@ -440,14 +440,27 @@ export function bodyFollowKey(doc:CadDocument,body:string):string{
   const key=geometrySignature(canonical([nodes,parametersOf()]));if(known&&asked.size===1){known.set(body,key);followKeys.set(doc,known);}return key;
  }finally{asked.delete(body);}
 }
-/** Whether a sketch uses edges of another body whose shape has changed since. Lines on a body that is gone stay as they are. */
-export function sketchBehind(doc:CadDocument,sketch:string):boolean{const profile=doc.sketches?.[sketch]?.profile;if(profile?.kind==='space'&&profile.meets)return meetingBehind(doc,profile.meets);return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&(bodyFollowKey(doc,m.body)!==m.was||profile.kind==='space'&&!!profile.on&&!!doc.sketches![profile.on.sketch]&&laidLineKey(doc,profile.on)!==profile.on.line));}
+/** Whether a flat face sketch's cached path frame (document version 113) is behind its body's current shape. */
+export function faceSketchBehind(doc:CadDocument,sketchId:string):boolean{
+ const sketch=doc.sketches?.[sketchId];
+ if(!sketch||!isFacePlane(sketch.plane)||!sketch.plane.frame)return false;
+ const body=facePathBody(doc,sketch.plane,root=>bodyUsesSketch(doc,root,sketchId));
+ if(!body||!doc.nodes[body])return false;
+ return body!==sketch.plane.frame.body||bodyFollowKey(doc,body)!==sketch.plane.frame.was;
+}
+/** Whether a sketch uses edges of another body whose shape has changed since, or its face-path frame is behind its body. Lines on a body that is gone stay as they are. */
+export function sketchBehind(doc:CadDocument,sketch:string):boolean{
+ if(faceSketchBehind(doc,sketch))return true;
+ const profile=doc.sketches?.[sketch]?.profile;
+ if(profile?.kind==='space'&&profile.meets)return meetingBehind(doc,profile.meets);
+ return !!profile&&otherBodies(profile).some(m=>!!doc.nodes[m.body]&&(bodyFollowKey(doc,m.body)!==m.was||profile.kind==='space'&&!!profile.on&&!!doc.sketches![profile.on.sketch]&&laidLineKey(doc,profile.on)!==profile.on.line));
+}
 /** Where two bodies meet counts how they lie as well as their shapes. A curve whose body is gone stays as it was. */
 const meetingBehind=(doc:CadDocument,{bodies}:MeetingCurve):boolean=>bodies.every(m=>!!doc.nodes[m.body])&&bodies.some(m=>{const now=followBody(doc,m.body,sketchHome(doc,{}));return now.was!==m.was||now.place.some((v,i)=>Math.abs(v-m.place[i])>1e-7);});
 /** The line a laid curve comes from, where it lies now. */
 export const laidLineKey=(doc:CadDocument,on:{sketch:string}):string=>{const sketch=doc.sketches![on.sketch];try{return geometrySignature(canonical([sketchPath(doc,sketch).path,sketchPlaneFrame(doc,sketch.plane).n]));}catch{return 'none';}};
-/** Sketches on planes that are behind the bodies whose edges they use. Those on faces are read again with their features (staleExactFeatures). */
-export const behindPlaneSketches=(doc:CadDocument):string[]=>Object.values(doc.sketches??{}).filter(s=>!(typeof s.plane==='object'&&'face' in s.plane)&&sketchBehind(doc,s.id)).map(s=>s.id);
+/** Sketches on planes (or face-path frames) that are behind the bodies they follow. Face-extrude/cut sketches without a path frame are read again with their features (staleExactFeatures). */
+export const behindPlaneSketches=(doc:CadDocument):string[]=>Object.values(doc.sketches??{}).filter(s=>(!isFacePlane(s.plane)||s.plane.frame!==undefined)&&sketchBehind(doc,s.id)).map(s=>s.id);
 
 /** After a subtree was copied under new ids (and nothing else changed): the meshes that were up to date stay so.
  * The key of a feature on another feature names the inner one's faces by node id, so it changes with the ids. */

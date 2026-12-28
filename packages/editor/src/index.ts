@@ -21,7 +21,8 @@ import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
-import {behindPlaneSketches,bodiesToFollow,edgeCurves,edgesForSketch,edgesOfOther,followBody,localToWorldPoint,onFrame,sketchHome,sketchPlaneFrame,worldToLocalPoint} from '@brickwright/cad-core';
+import {behindPlaneSketches,bodiesToFollow,edgeCurves,edgesForSketch,edgesOfOther,faceSketchBehind,followBody,isFacePlane,localToWorldPoint,onFrame,resolveFaceSketchFrame,sketchHome,sketchPlaneFrame,worldToLocalPoint} from '@brickwright/cad-core';
+import type {ExactKernelReport,PlanarSketch,SketchFaceFrame} from '@brickwright/cad-core';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
 import type {LdrawHost} from '@brickwright/cad-core';
@@ -417,7 +418,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       mesh=(await client.evaluate(bodyAlone(doc,node.source))).bodies[0];first=true;
       if(disposed||session.state.document!==doc||toolSession.active)return;
     }
-    beginTool(patternTool({doc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,first,restart:beginTool}));
+    const faceFrames=new Map<string,SketchFaceFrame>();let faceKernel:ExactKernelReport|undefined;
+    const pendingFaceSketches=Object.values(doc.sketches??{}).filter(s=>isFacePlane(s.plane)&&!s.plane.at&&(!s.plane.frame||faceSketchBehind(doc,s.id)));
+    if(pendingFaceSketches.length){
+      message.textContent=t('Reading edges and faces…');
+      for(const s of pendingFaceSketches){
+        try{const r=await resolveFaceSketchFrame(doc,exactEdits,s.id);faceFrames.set(s.id,r.frame);faceKernel=r.kernel;}catch{/* Ignore faces that are gone or non-flat when listing lines. */}
+      }
+      if(disposed||session.state.document!==doc||toolSession.active)return;
+      message.textContent=readyMessage();
+    }
+    const viewDoc:CadDocument=faceFrames.size?{...doc,sketches:Object.fromEntries(Object.entries(doc.sketches??{}).map(([k,s]):[string,PlanarSketch]=>faceFrames.has(k)&&isFacePlane(s.plane)?[k,{...s,plane:{face:s.plane.face,frame:faceFrames.get(k)!}}]:[k,s]))}:doc;
+    beginTool(patternTool({doc:viewDoc,parts:{body:targetId,faces:[],edges:[]},id:targetId,edit,mesh,first,faceFrames,faceKernel,restart:beginTool}));
   };
   const openPattern=()=>openPatternTool();
   // Exact features commit kernel output, which only a session declaring the exact kernel accepts
@@ -767,7 +779,7 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
   viewport.setFaceReader(async(doc,body)=>{const listed=await exactEdits.run({operation:'faces',document:bodyAlone(doc,body),bodies:[body],faceMesh:true});if(listed.operation!=='faces')throw new Error(t('The exact kernel returned an unexpected result.'));const one=listed.bodies[0];return {names:one?.faces.map(face=>face.name)??[],...(one?.mesh?{mesh:one.mesh}:{})};});
   const alignPanel=mountAlignPanel(viewHost,{session,bounds:()=>(built?.bodies??[]).map(b=>({id:b.id,min:b.bounds.min,max:b.bounds.max})),say:text=>{message.textContent=text;},done:()=>{bodyBar?.update();stepBar?.update();}});
   const rulerPanel=mountRulerPanel(viewHost,{pickPoint:done=>viewport.pickPoint(done),showOverlay:(a,b)=>viewport.setRulerOverlay(a,b),done:()=>{bodyBar?.update();stepBar?.update();}});
-  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>{
+  const pathSweepPanel=mountLoftSweepPanel(viewHost,{session,exact:()=>exactEdits,say:text=>{message.textContent=text;},preview:(shape,instead)=>viewport.showPreview(shape,instead),build:async doc=>{
     const {bodies}=await client.evaluate(doc);if(bodies.length<2)return bodies[0];const positions:number[]=[],indices:number[]=[];
     for(const body of bodies){const from=positions.length/3;for(const v of body.positions)positions.push(v);for(const i of body.indices)indices.push(i+from);}return {positions,indices};
   }});
@@ -1673,8 +1685,18 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
           row.append(eye(),iconButton('Pipe',t('Pipe along it'),()=>run(()=>openSweep(sketch.id))),iconButton('Delete',t`Delete ${sketch.name}`,()=>run(()=>session.removeSketchPath(sketch.id))));group.append(row);
           continue;
         }
+        if(isFacePlane(sketch.plane)){
+          // On a face: its extrusion or cut, or the tool to make one; flat face sketches can also be piped or swept.
+          const made=Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id);
+          const row=el('div','curve-row');
+          if(made)button(t`Sketch: ${sketch.name}`,()=>run(()=>changeFeature(made.id)),row);
+          else button(t`Extrude or cut: ${sketch.name}`,()=>run(()=>openFaceSketchTool(sketch.id)),row);
+          if(showsAsLine(sketch))row.append(eye());
+          if(!sketch.plane.at)row.append(iconButton('Pipe',t('Pipe along it'),()=>run(()=>openSweep(sketch.id))));
+          group.append(row);
+          continue;
+        }
         if(typeof sketch.plane==='object'){
-          // On a face: its extrusion or cut, or the tool to make one.
           const made=Object.values(doc.nodes).find(n=>n.kind==='exact-feature'&&n.sketchId===sketch.id);
           if(made)button(t`Sketch: ${sketch.name}`,()=>run(()=>changeFeature(made.id)),group);
           else button(t`Extrude or cut: ${sketch.name}`,()=>run(()=>openFaceSketchTool(sketch.id)),group);
