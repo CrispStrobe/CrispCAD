@@ -4,13 +4,17 @@ import {t} from '@brickwright/cad-core';
 import type {CadDocument} from '@brickwright/cad-core';
 import {iconButton} from './icons.js';
 import {DISPLAY_STYLES,MAX_SAVED_VIEWS,MAX_VIEW_NAME,freeViewName,recallView,removeView,saveView,setDisplayStyle,viewState} from './view-state.js';
-import type {CameraState,DisplayStyle} from './view-state.js';
+import type {CameraState,DisplayStyle,SectionPlaneState} from './view-state.js';
 
 export interface ViewsPanelOptions {
  document():CadDocument;
  camera():CameraState;
+ /** Active section plane to keep with a saved view, or null when none is active. */
+ section?():SectionPlaneState|null;
  /** Move the camera. */
  look(camera:CameraState):void;
+ /** Restore (or turn off) the section plane of a recalled view. */
+ setSection?(section:SectionPlaneState|null):void;
  /** The hidden bodies or the style changed. */
  changed():void;
  say(text:string):void;
@@ -30,7 +34,7 @@ export function mountViewsPanel(parent:HTMLElement,options:ViewsPanelOptions){
  const add=iconButton('Add',t('Save this view'));add.type='submit';form.append(name,add);
  form.addEventListener('submit',event=>{
   event.preventDefault();const doc=options.document(),wanted=name.value.trim()||name.placeholder;
-  if(!saveView(doc,wanted,options.camera())){options.say(t`At most ${MAX_SAVED_VIEWS} views can be saved.`);return;}
+  if(!saveView(doc,wanted,options.camera(),options.section?.()??null)){options.say(t`At most ${MAX_SAVED_VIEWS} views can be saved.`);return;}
   name.value='';refresh();options.say(t`View saved: ${wanted}`);
  });
  panel.append(head,styles,list,form);parent.append(panel);
@@ -41,7 +45,7 @@ export function mountViewsPanel(parent:HTMLElement,options:ViewsPanelOptions){
   name.placeholder=freeViewName(doc,t('View'));list.hidden=!state.views.length;
   list.replaceChildren(...state.views.map(view=>{
    const row=document.createElement('li'),open=document.createElement('button');open.type='button';open.textContent=view.name;open.title=view.name;
-   open.onclick=()=>{const now=recallView(options.document(),view.name);if(!now)return;options.changed();options.look(now.camera);refresh();};
+   open.onclick=()=>{const now=recallView(options.document(),view.name);if(!now)return;options.changed();options.setSection?.(now.section??null);options.look(now.camera);refresh();};
    row.append(open,iconButton('Delete',t`Delete ${view.name}`,()=>{removeView(options.document(),view.name);refresh();name.focus({preventScroll:true});}));return row;
   }));
  }

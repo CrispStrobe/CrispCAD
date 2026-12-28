@@ -50,3 +50,16 @@ it('finds our tools by the names other apps use, ranked first, in English and Ge
  const sketch=paletteCommands.find(entry=>entry.command==='sketch')!;
  expect(otherNameMatched(sketch,'push/pull')).toBe('push/pull');expect(otherNameMatched(sketch,'sketch')).toBeUndefined();
 });
+
+it('registers valid editor command IDs for direct-modeling, view, and printing tools',async()=>{
+ const {paletteCommands,findPaletteCommands}=await import('../packages/editor/src/command-palette.js');
+ const {editorMenu}=await import('../packages/editor/src/editor-menu.js');
+ const valid=new Set<string>([...editorMenu.map(item=>item.command),'edit-mirror','edit-pattern','edit-split','edit-rib','import-freecad','import-step']);
+ for(const entry of paletteCommands)expect(valid.has(entry.command),`palette command "${entry.command}" must exist in editor`).toBe(true);
+ for(const expected of ['dome-faces','split-face','defeature-faces','offset-faces','move-faces','replace-face','section-analysis','workplane-face','arrange-bed','slice-print','open-in-slicer']){
+  expect(paletteCommands.some(e=>e.command===expected),expected).toBe(true);
+ }
+ expect(findPaletteCommands(paletteCommands,'dome')[0]?.command).toBe('dome-faces');
+ expect(findPaletteCommands(paletteCommands,'section analysis')[0]?.command).toBe('section-analysis');
+ expect(findPaletteCommands(paletteCommands,'arrange')[0]?.command).toBe('arrange-bed');
+});

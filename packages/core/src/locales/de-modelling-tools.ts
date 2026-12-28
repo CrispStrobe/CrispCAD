@@ -29,6 +29,9 @@ export const messages:Record<string,string>={
  // A running tool
  'Drag, or use the arrow keys. Shift: fine':'Ziehen oder Pfeiltasten benutzen. Umschalt: fein',
  'Drag the arrow or type a number. Enter applies, Escape leaves.':'Ziehe den Pfeil oder tippe eine Zahl. Eingabe übernimmt, Escape verlässt.',
+ 'Type a number. Enter applies, Escape leaves.':'Tippe eine Zahl. Eingabe übernimmt, Escape verlässt.',
+ 'Choose in the view or panel. Escape leaves.':'In der Ansicht oder im Feld wählen. Escape verlässt.',
+ 'Enter applies, Escape leaves.':'Eingabe übernimmt, Escape verlässt.',
  'Enter a number, a formula or the name of a parameter.':'Gib eine Zahl, eine Formel oder den Namen eines Parameters ein.',
  'Enter a value from {0} to {1} {2}.':'Gib einen Wert von {0} bis {1} {2} ein.',
  'A number, a formula or the name of a parameter':'Eine Zahl, eine Formel oder der Name eines Parameters',

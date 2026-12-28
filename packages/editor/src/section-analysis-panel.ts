@@ -194,13 +194,34 @@ export function mountSectionAnalysisPanel(parent:HTMLElement,options:SectionAnal
   panel.hidden=true;
   options.say?.(t('Section analysis turned off.'));
  }
+ function restore(spec:SectionPlaneSpec|null){
+  cancelPick?.();cancelPick=undefined;
+  if(!spec){
+   activeCut=false;
+   options.setSectionPlane(null);
+   panel.hidden=true;
+   return;
+  }
+  const len=Math.hypot(spec.normal[0],spec.normal[1],spec.normal[2])||1;
+  normal=[spec.normal[0]/len,spec.normal[1]/len,spec.normal[2]/len];
+  offset=Number(spec.offset.toFixed(2));
+  showBox.checked=spec.showPlane!==false;
+  updateSliderBounds(false);
+  if(offset<Number(slider.min))slider.min=String(offset);
+  if(offset>Number(slider.max))slider.max=String(offset);
+  slider.value=String(offset);
+  numInput.value=fmt(offset);
+  apply();
+ }
 
  return {
   get active(){return !panel.hidden;},
   get cutting(){return activeCut;},
+  get state():SectionPlaneSpec|null{return activeCut?{normal:[...normal] as Vec3,offset,showPlane:showBox.checked}:null;},
   open,
   close:hidePanel,
   clear:clearCut,
+  restore,
   dispose(){clearCut();panel.remove();},
  };
 }

@@ -125,3 +125,38 @@ test('keys hide and show, and what is hidden is not selected with the rest',asyn
  await page.getByTestId('object-name').filter({hasText:'Two'}).click();await page.keyboard.press('Shift+I');await expect(canvas).toHaveAttribute('data-hidden-bodies','2');
  await page.keyboard.press('Shift+I');await expect(canvas).toHaveAttribute('data-hidden-bodies','0');
 });
+
+test('saved views keep and restore the section plane',async({page,hasTouch})=>{
+ test.setTimeout(120_000);
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click(),ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
+ const session=createCadSession(createDocument());
+ session.add({kind:'box',size:[30,30,30]},{name:'Block',transform:{position:[0,0,15],rotation:[0,0,0],scale:[1,1,1]}});
+ await page.goto('/');await ready();const chooser=page.waitForEvent('filechooser');await press(page.getByRole('button',{name:'Open project',exact:true}));
+ await (await chooser).setFiles({name:'cut.json',mimeType:'application/json',buffer:Buffer.from(serializeDocument(session.state.document))});await ready();
+ const canvas=page.locator('.viewport canvas[data-mode]');
+ // Save an uncut view first.
+ await press(page.getByRole('button',{name:'Views and display',exact:true}));
+ const views=page.getByRole('dialog',{name:'Views',exact:true});
+ await views.getByLabel('Name of the view').fill('Whole');await press(views.getByRole('button',{name:'Save this view',exact:true}));
+ // Open Section analysis via the Command palette, cut along X at 5 mm, and save as a second view.
+ const palBtn=page.getByRole('button',{name:'Command palette',exact:true});
+ if(await palBtn.isVisible())await press(palBtn);
+ else{await press(page.getByLabel('More tools',{exact:true}));await press(page.getByRole('button',{name:'Command palette',exact:true}));}
+ await page.keyboard.type('Section analysis');await page.keyboard.press('Enter');
+ const section=page.getByRole('dialog',{name:'Section analysis',exact:true});
+ await expect(section).toBeVisible();
+ await press(section.getByRole('button',{name:'X',exact:true}));
+ const offsetInput=section.getByRole('spinbutton',{name:'Offset (mm)',exact:true});
+ await offsetInput.fill('5');await offsetInput.press('Enter');
+ await expect.poll(async()=>JSON.parse((await canvas.getAttribute('data-section-plane'))||'null')).toEqual({normal:[1,0,0],offset:5});
+ await views.getByLabel('Name of the view').fill('Half');await press(views.getByRole('button',{name:'Save this view',exact:true}));
+ // Turn section analysis off, then recall Half and Whole to verify section plane restoration and clearing.
+ await press(section.getByRole('button',{name:'Turn off',exact:true}));
+ await expect(canvas).toHaveAttribute('data-section-plane','');
+ await press(views.getByRole('button',{name:'Half',exact:true}));
+ await expect.poll(async()=>JSON.parse((await canvas.getAttribute('data-section-plane'))||'null')).toEqual({normal:[1,0,0],offset:5});
+ await press(views.getByRole('button',{name:'Whole',exact:true}));
+ await expect(canvas).toHaveAttribute('data-section-plane','');
+ // Saving and recalling views with section planes never dirties the undo stack.
+ await expect(page.getByRole('button',{name:'Undo',exact:true})).toBeDisabled();
+});

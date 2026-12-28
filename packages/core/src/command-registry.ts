@@ -275,7 +275,11 @@ const palette:readonly PaletteDraft[]=[
  {command:'round-edges',label:'Round edges',alias:'fillet rounding exact B-rep',requires:'canWrapBody'},
  {command:'bevel-edges',label:'Bevel edges',alias:'chamfer exact B-rep',requires:'canWrapBody'},
  {command:'tilt-faces',label:'Tilt faces',alias:'draft mould taper exact B-rep',requires:'canWrapBody'},
- {command:'dome-face',label:'Dome face',alias:'dome dish convex concave spherical cap nurbs exact B-rep',requires:'canWrapBody'},
+ {command:'defeature-faces',label:'Defeature faces',alias:'remove delete faces holes pockets bosses fillets heal exact B-rep',requires:'canWrapBody'},
+ {command:'offset-faces',label:'Push-Pull face',alias:'offset face push pull move normal exact B-rep',requires:'canWrapBody'},
+ {command:'move-faces',label:'Move hole, pocket or boss',alias:'move turn rotate face hole pocket boss exact B-rep',requires:'canWrapBody'},
+ {command:'replace-face',label:'Replace face',alias:'replace extend trim face plane slanted exact B-rep',requires:'canWrapBody'},
+ {command:'dome-faces',label:'Dome',alias:'dome face dish convex concave spherical cap nurbs exact B-rep',requires:'canWrapBody'},
  {command:'split-face',label:'Split face',alias:'divide imprint cut face plane sketch exact B-rep',requires:'canWrapBody'},
  {command:'sketch-on-face',label:'Sketch on a face',alias:'sketch here pocket boss extrude cut workplane face',requires:'canWrapBody'},
  {command:'script-number',label:'Change a number in the script',alias:'code script CAD Script number literal parameter drag face',requires:'canWrapBody'},
@@ -343,10 +347,14 @@ const palette:readonly PaletteDraft[]=[
  {command:'show-all',label:'Show all',alias:'unhide reveal visible bodies',requires:'hasBodies'},
  {command:'projection',label:'Toggle projection',alias:'perspective orthographic'},
  {command:'workplane',label:'Show workplane'},
+ {command:'workplane-face',label:'Workplane on face',alias:'temporary workplane align face ground'},
+ {command:'section-analysis',label:'Section analysis',alias:'clipping plane cross section cut view inside inspect'},
  {command:'objects',label:'Objects'},
  {command:'properties',label:'Properties'},
  {command:'readout',label:'Show on-canvas parameters',alias:'transform values XYZ'},
- {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'}
+ {command:'export',label:'Export geometry',alias:'STL 3MF',requires:'canExport'},
+ {command:'slice-print',label:'Slice and print…',alias:'gcode kiri moto bambu lan printer slice',requires:'canExport'},
+ {command:'open-in-slicer',label:'Open in slicer…',alias:'bambu studio orcaslicer prusaslicer cura 3mf',requires:'canExport'}
 ];
 const bridgeAliases:Record<string,readonly string[]>={undo:['u'],redo:['re'],delete:['erase','del'],duplicate:['dup'],fit:['zoom'],union:['join']};
 const bridgeCategory:Record<string,CommandCategory>={mirror:'feature',pattern:'feature',revolve:'feature',manufacturing:'analysis',interference:'analysis','measure-mesh':'analysis','section-probe':'analysis','parameter-sweep':'analysis','revision-diff':'analysis','surface-blends':'analysis','step-evidence':'analysis','split-body':'feature','split-by-body':'feature','subtract-keep':'feature','edit-split':'feature','repair-mesh':'feature','lay-flat':'transform','fit-bed':'feature','print-estimate':'analysis',undo:'history',redo:'history',copy:'edit',cut:'edit',paste:'edit',duplicate:'edit',delete:'edit',drop:'transform',union:'boolean',subtract:'boolean',intersect:'boolean','select-all':'selection',deselect:'selection',fit:'view',home:'view',top:'view',front:'view',right:'view',back:'view',left:'view',bottom:'view',projection:'view',workplane:'view'};

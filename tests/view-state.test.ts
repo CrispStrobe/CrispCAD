@@ -41,12 +41,23 @@ describe('saved views',()=>{
   for(let i=2;i<=v.MAX_SAVED_VIEWS;i++)expect(v.saveView(doc,`View ${i}`,camera)).toBe(true);expect(v.saveView(doc,'More',camera)).toBe(false);expect(v.saveView(doc,'View 3',camera)).toBe(true);
  });
  it('shows as much in a narrower view, and no less in a wider one',()=>{expect(v.heightFor(camera,.75)).toBeCloseTo(160);expect(v.heightFor(camera,3)).toBe(80);});
+ it('keeps the active section plane with a saved view and omits it when off',async()=>{
+  const {document:doc}=three().state;
+  const cut={normal:[0,0,2] as [number,number,number],offset:12.5,showPlane:false};
+  expect(v.saveView(doc,'Cut',camera,cut)).toBe(true);
+  expect(v.saveView(doc,'Whole',camera,null)).toBe(true);
+  await load();
+  expect(v.recallView(doc,'Cut')?.section).toEqual({normal:[0,0,1],offset:12.5,showPlane:false});
+  expect(v.recallView(doc,'Whole')?.section).toBeUndefined();
+ });
 });
 describe('what was kept',()=>{
  it('leaves out what cannot be used',()=>{
   const good={name:'Good',camera,hidden:['x','x',3],style:'lines'};
-  expect(v.readViewState({hidden:['a',1,'a'],style:'neon',views:[good,good,{name:'',camera},{name:'No camera'},{name:'Bad',camera:{...camera,height:0}},{name:'Inf',camera:{...camera,position:[0,0,null]}},{name:'Same place',camera:{...camera,position:[0,0,0]}},7]}))
-   .toEqual({hidden:['a'],style:'edges',views:[{name:'Good',camera,hidden:['x'],style:'lines'}]});
+  const withBadSection={name:'BadCut',camera,hidden:[],style:'edges',section:{normal:[0,0,0],offset:5}};
+  const withGoodSection={name:'GoodCut',camera,hidden:[],style:'edges',section:{normal:[0,3,4],offset:-2}};
+  expect(v.readViewState({hidden:['a',1,'a'],style:'neon',views:[good,good,withBadSection,withGoodSection,{name:'',camera},{name:'No camera'},{name:'Bad',camera:{...camera,height:0}},{name:'Inf',camera:{...camera,position:[0,0,null]}},{name:'Same place',camera:{...camera,position:[0,0,0]}},7]}))
+   .toEqual({hidden:['a'],style:'edges',views:[{name:'Good',camera,hidden:['x'],style:'lines'},{name:'BadCut',camera,hidden:[],style:'edges'},{name:'GoodCut',camera,hidden:[],style:'edges',section:{normal:[0,0.6,0.8],offset:-2,showPlane:true}}]});
   for(const bad of [null,3,'x',[]])expect(v.readViewState(bad)).toEqual({hidden:[],style:'edges',views:[]});
  });
  it('works without a store, and with a broken one',async()=>{

@@ -9,7 +9,7 @@
 // kernel's answer kept (`createResultCache`), so applying a result that is on the screen does not
 // compute it again and can never apply something else than what was shown.
 import {createCadSession,modelInputs,exactFeatureKey,featureValue,loftKey,surfaceKey,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactCommandHost,ExactFeatureDisplayReport,ExactKernelReport,FeatureScalar,ManufacturingMark,Vec3} from '@brickwright/cad-core';
 import type {GeometryResult} from '@brickwright/cad-geometry';
 import {toolIcon,iconButton} from './icons.js';
 import {pickableEdges} from './part-selection.js';
@@ -29,6 +29,8 @@ export interface ToolModel {
  readonly value:{readonly label:string;readonly unit:'mm'|'°';readonly min:number;readonly max:number;readonly initial:FeatureScalar;readonly hidden?:boolean;/** The axis letter, before the number in the view. */readonly prefix?:string};
  /** The preview stays beside the exact result: a plane or an axis that the result alone would not show. */
  readonly stays?:boolean;
+ /** Zoom out when preview or result geometry extends outside the current camera view (e.g. patterns). */
+ readonly fitResult?:boolean;
  /** What is chosen now, marked in the view; `state` identifies the choice and every other setting. */
  chosen():{readonly edges:readonly number[];readonly faces:readonly number[];
   /** Other faces to show: `kept` stays as it is, `wrong` are the ones that need attention. */
@@ -112,9 +114,12 @@ export interface ToolSessionOptions {
  evaluate(doc:CadDocument):Promise<GeometryResult>;
  /** Show a result in place of the model's own geometry, or the model again (undefined). */
  show(result:GeometryResult|undefined):void;
+ /** Zoom out when tool preview or result geometry extends outside the current viewport. */
+ ensureVisible?(bounds:{min:Vec3;max:Vec3}):void;
  /** Marks in red over the result (a tool's warning); null takes them away. */
  mark?(mark:ManufacturingMark|null):void;
  started?():void;
+ statusChanged?(text:string):void;
  ended?():void;
 }
 const isBuiltOn=(doc:CadDocument,id:string,on:string):boolean=>modelInputs(doc.nodes[id]).some(input=>input===on||isBuiltOn(doc,input,on));
@@ -126,9 +131,28 @@ const SLOW_MS=1500;
 const MOST_CHIPS=24;
 const SEARCH_RUNS=9,SEARCH_MS=20_000;
 
+function previewBounds(preview:ToolPreview|undefined):{min:Vec3;max:Vec3}|undefined{
+ if(!preview)return undefined;
+ let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+ const add=(x:number,y:number,z:number)=>{if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;};
+ for(let i=0;i+2<preview.positions.length;i+=3)add(preview.positions[i],preview.positions[i+1],preview.positions[i+2]);
+ for(const line of preview.lines??[])for(const p of line)add(p[0],p[1],p[2]);
+ return x0<=x1?{min:[x0,y0,z0],max:[x1,y1,z1]}:undefined;
+}
+function resultBodyBounds(result:GeometryResult,bodyId:string):{min:Vec3;max:Vec3}|undefined{
+ const chosen=result.bodies.filter(b=>b.id===bodyId),list=chosen.length?chosen:result.bodies;
+ if(!list.length)return undefined;
+ let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+ for(const b of list){
+  if(b.bounds.min[0]<x0)x0=b.bounds.min[0];if(b.bounds.min[1]<y0)y0=b.bounds.min[1];if(b.bounds.min[2]<z0)z0=b.bounds.min[2];
+  if(b.bounds.max[0]>x1)x1=b.bounds.max[0];if(b.bounds.max[1]>y1)y1=b.bounds.max[1];if(b.bounds.max[2]>z1)z1=b.bounds.max[2];
+ }
+ return x0<=x1?{min:[x0,y0,z0],max:[x1,y1,z1]}:undefined;
+}
+
 export function mountToolSession(options:ToolSessionOptions){
  const {session,view}=options;
- let running:ReturnType<typeof start>|undefined,starting=false;
+ let running:ReturnType<typeof start>|undefined,starting=false,currentStatus='';
  const el=<K extends keyof HTMLElementTagNameMap>(tag:K,className='',text?:string)=>{const element=document.createElement(tag);if(className)element.className=className;if(text!==undefined)element.textContent=text;return element;};
  const action=(label:string,run:()=>void,className='')=>{const button=el('button',className,label);button.type='button';button.onclick=run;return button;};
 
@@ -188,7 +212,7 @@ export function mountToolSession(options:ToolSessionOptions){
   /** A warning about the exact result on the screen, or none. */
   function warn(given:ReturnType<NonNullable<ToolModel['warning']>>){warning=given?.text;options.mark?.(given?.mark??null);}
   /** The quick preview over the body as it was before the tool. */
-  function quick(){if(warning!==undefined)warn(undefined);if(shown!==undefined){shown=undefined;options.show(undefined);}view.showPreview(model.missing()?model.context?.():model.preview(number()));}
+  function quick(){if(warning!==undefined)warn(undefined);if(shown!==undefined){shown=undefined;options.show(undefined);}const preview=model.missing()?model.context?.():model.preview(number());view.showPreview(preview);if(model.fitResult&&!handle.dragging){const b=previewBounds(preview);if(b)options.ensureVisible?.(b);}}
   function setValue(next:FeatureScalar){value=next;note='';settle();}
   function tapped(hit:PartHit){
    if(phase==='applying')return;
@@ -219,7 +243,7 @@ export function mountToolSession(options:ToolSessionOptions){
    const slow=setTimeout(render,SLOW_MS);
    try{
     const candidate=await trial(scalar,mine.controller.signal),geometry=await options.evaluate(candidate);
-    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';options.show(result);view.showPreview(model.stays?model.preview(current):undefined);warn(model.warning?.());}
+    if(!ended&&mine.key===key()&&!handle.dragging&&phase!=='stopped'){const result=asModelBodies(geometry,candidate,doc);shown=mine.key;fitting={value:current,key:mine.key,choice,result};phase='exact';options.show(result);if(model.fitResult){const b=resultBodyBounds(result,body);if(b)options.ensureVisible?.(b);}view.showPreview(model.stays?model.preview(current):undefined);warn(model.warning?.());}
    }catch(error){
     if(!ended&&mine.key===key()&&!handle.dragging&&!mine.controller.signal.aborted){
      failed={key:mine.key,...(model.failure?.(error,current)??{message:error instanceof Error?error.message:String(error),smaller:false})};phase='failed';
@@ -304,6 +328,13 @@ export function mountToolSession(options:ToolSessionOptions){
    apply.disabled=!ready;remove.disabled=phase==='applying';row.hidden=!!missing||!!spec.hidden;
    buttons.forEach(button=>button.disabled=phase==='applying');
    handle.state=phase==='exact'?'exact':phase==='failed'?'failed':'preview';handle.update();paint();
+   const nextStatus=statusHint();
+   if(nextStatus!==currentStatus){currentStatus=nextStatus;options.statusChanged?.(nextStatus);}
+  }
+  function statusHint(){
+   if(model.missing())return t('Choose in the view or panel. Escape leaves.');
+   if(spec.hidden)return t('Enter applies, Escape leaves.');
+   return model.spots().length>0?t('Drag the arrow or type a number. Enter applies, Escape leaves.'):t('Type a number. Enter applies, Escape leaves.');
   }
   async function change(run:(signal:AbortSignal)=>Promise<unknown>){
    const before=phase;phase='applying';render();halt();
@@ -324,14 +355,18 @@ export function mountToolSession(options:ToolSessionOptions){
    const scalar=value,known=shown===key();
    await change(async signal=>{
     // Applied before the result was there: see that it can be built first, so that a model that cannot is never saved.
-    if(!known){await options.evaluate(await trial(scalar,signal));signal.throwIfAborted();if(session.state.revision!==revision)throw new Error(t('The model changed. Start the tool again.'));}
+    if(!known){
+     const candidate=await trial(scalar,signal),geometry=await options.evaluate(candidate);
+     signal.throwIfAborted();if(session.state.revision!==revision)throw new Error(t('The model changed. Start the tool again.'));
+     if(model.fitResult){const b=resultBodyBounds(asModelBodies(geometry,candidate,doc),body);if(b)options.ensureVisible?.(b);}
+    }
     return model.run(session,host,scalar,signal);
    });
   }
   async function takeAway(){if(model.remove&&phase!=='applying')await change(signal=>model.remove!(session,host,signal));}
   /** `kept`: the model has the result now and shows it itself. */
   function close(kept:boolean){
-   if(ended)return;ended=true;halt();running=undefined;
+   if(ended)return;ended=true;halt();running=undefined;currentStatus='';
    model.dispose?.();unsubscribe();handle.dispose();pick.end();view.showPreview(undefined);if(warning!==undefined)warn(undefined);panel.remove();delete options.main.dataset.tool;
    if(!kept&&shown!==undefined)options.show(undefined);
    view.canvas.focus({preventScroll:true});options.ended?.();
@@ -365,7 +400,7 @@ export function mountToolSession(options:ToolSessionOptions){
   }
   input.onblur=()=>{if(!ended)take();};
   const unsubscribe=session.subscribe(now=>{if(!committing&&now.revision!==revision)finish();});
-  model.connect?.(changed,{get:()=>value,set:setValue});options.started?.();view.canvas.focus({preventScroll:true});settle();
+  model.connect?.(changed,{get:()=>value,set:setValue});currentStatus=statusHint();options.started?.();view.canvas.focus({preventScroll:true});settle();
   return {finish,changed,keys};
  }
  // Registered with the editor, before its own shortcuts, so a digit types a size instead of turning the view.
@@ -377,6 +412,7 @@ export function mountToolSession(options:ToolSessionOptions){
    starting=true;try{running?.finish();const mine=start(model);running=mine;return mine;}finally{starting=false;}
   },
   get active(){return starting||!!running;},
+  get status(){return currentStatus;},
   cancel(){running?.finish();},
   dispose(){running?.finish();},
  };

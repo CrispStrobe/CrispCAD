@@ -11,8 +11,8 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `bc774ba5`; released kernel `@crispcad/exact-kernel` **0.1.25** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **110** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of version 110. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **112** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of versions 110–112. |
 
 ## Rules for every task
 
@@ -66,8 +66,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P52. Parity: next gaps (S to M each, independent).** Owner's goal: at least what CrispWright, Onshape and SketchUp can do.
 - Patterns along a line drawn on a face of a body, and pipes along one (both refuse it today). **Done when** both kernels follow the line and a change of the face, with tests.
-- The view does not zoom out to pattern copies that land outside it; the status line says "Drag the arrow…" in tools that have none.
-- Saved views do not keep the section plane (SketchUp's scenes do): `CameraState`/`SavedView` in `view-state.ts`, `section-analysis-panel.ts`.
 - Compare the tools of the three apps again and list what is still missing here, scoped, before building more.
 
 ### In work and waiting

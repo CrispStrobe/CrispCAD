@@ -238,6 +238,7 @@ export function patternTool(options:PatternToolOptions):ToolModel{
   title:t(previous?'Edit pattern':'Pattern body'),
   hint:t('Repeat a selected body in a line, in a circle or along a curve'),
   icon:'Pattern',
+  fitResult:true,
   parts,
   value:mode==='path'
    ?{label:t('Spacing (mm)'),unit:'mm',min:.01,max:100000,initial:line?.settings.spacing??20,...(line?.settings.spacing===undefined?{hidden:true}:{})}

@@ -14,13 +14,21 @@ test('a body is repeated along a curve, evenly or at a distance, and edited agai
  const chooser=page.waitForEvent('filechooser');await press(page.getByRole('button',{name:'Open project',exact:true}));
  await (await chooser).setFiles({name:'way.json',mimeType:'application/json',buffer:Buffer.from(serializeDocument(session.state.document))});await ready();
  await press(page.getByTestId('object-name').filter({hasText:'Post'}));
+ const canvas=page.locator('.viewport canvas[data-mode]'),status=page.getByRole('status',{name:'Editor status',exact:true});
+ // Zoom tightly onto Post first so pattern copies along Way land outside the current view.
+ await press(page.getByRole('button',{name:'Fit',exact:true}));
+ const zoomedIn=Number(await canvas.getAttribute('data-camera-zoom'));
  const menu=page.locator('summary[aria-label="Edit menu"]');await press(menu);await press(menu.locator('..').getByRole('button',{name:'Pattern',exact:true}));
  const tool=page.getByRole('region',{name:'Pattern body',exact:true});await tool.getByLabel('Pattern type').selectOption('path');
  // The nearest line, from the end where the body stands.
  await expect(tool.getByRole('combobox',{name:'Line',exact:true}).locator('option:checked')).toHaveText('Way');await expect(tool.getByLabel('From the other end')).toBeChecked();
  await expect(tool.getByLabel('Spacing (mm)',{exact:true})).toBeHidden();await expect(tool).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ // Evenly spaced along a line has no drag arrow, and the view zooms out to show copies that landed outside it.
+ await expect(status).not.toContainText('Drag the arrow');
+ await expect.poll(async()=>Number(await canvas.getAttribute('data-camera-zoom'))).toBeGreaterThan(zoomedIn*1.5);
  await page.screenshot({path:info.outputPath('along.png')});
  await tool.getByRole('combobox',{name:'Copies',exact:true}).selectOption('distance');const spacing=tool.getByLabel('Spacing (mm)',{exact:true});await expect(spacing).toBeVisible();
+ await expect(status).toContainText('Drag the arrow');
  await spacing.fill('90');await spacing.blur();await expect(tool).toContainText('4 copies 90 mm apart need 270 mm');
  await spacing.fill('20');await spacing.blur();await tool.getByLabel('Turn with the line').uncheck();await expect(tool).toHaveAttribute('data-phase','exact',{timeout:60_000});
  await press(tool.getByRole('button',{name:'Apply',exact:true}));await expect(tool).toBeHidden();await ready();

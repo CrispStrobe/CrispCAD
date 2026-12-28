@@ -989,6 +989,40 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if (camera instanceof THREE.OrthographicCamera) { const half = radius * 1.2 / Math.min(1, aspect); camera.top = half; camera.bottom = -half; camera.left = -half * aspect; camera.right = half * aspect; camera.zoom = 1; camera.updateProjectionMatrix(); }
     camera.position.copy(center).addScaledVector(dir.normalize(), distance); orbit.target.copy(center); orbit.update(); draw();
   }
+  function boxFitsInView(box: THREE.Box3, margin = 0.92): boolean {
+    if (box.isEmpty()) return true;
+    camera.updateMatrixWorld();
+    const { min, max } = box;
+    for (let i = 0; i < 8; i++) {
+      const p = new THREE.Vector3(i & 1 ? max.x : min.x, i & 2 ? max.y : min.y, i & 4 ? max.z : min.z).project(camera);
+      if (!Number.isFinite(p.x) || !Number.isFinite(p.y) || !Number.isFinite(p.z)) return false;
+      if (Math.abs(p.x) > margin || Math.abs(p.y) > margin || p.z < -1 || p.z > 1) return false;
+    }
+    return true;
+  }
+  /** Zoom out (never in) keeping the current view angle if any corner of `bounds` lands outside the viewport. */
+  function ensureVisible(bounds: { min: Vec3; max: Vec3 }) {
+    const box = new THREE.Box3(new THREE.Vector3(...bounds.min), new THREE.Vector3(...bounds.max));
+    if (box.isEmpty() || boxFitsInView(box)) return;
+    const center = box.getCenter(new THREE.Vector3());
+    const radius = Math.max(15, box.getSize(new THREE.Vector3()).length() / 2);
+    const aspect = Math.max(0.1, container.clientWidth / Math.max(1, container.clientHeight));
+    const dir = camera.position.clone().sub(orbit.target);
+    const currentDist = Math.max(1e-3, dir.length());
+    dir.normalize();
+    const neededDist = radius / Math.sin(42 * RAD / 2) / Math.min(1, aspect) * 1.2;
+    const distance = Math.max(currentDist, neededDist);
+    if (camera instanceof THREE.OrthographicCamera) {
+      const currentHalf = (camera.top - camera.bottom) / (2 * Math.max(1e-6, camera.zoom));
+      const half = Math.max(currentHalf, radius * 1.2 / Math.min(1, aspect));
+      camera.top = half; camera.bottom = -half; camera.left = -half * aspect; camera.right = half * aspect;
+      camera.zoom = 1; camera.updateProjectionMatrix();
+    }
+    orbit.target.copy(center);
+    camera.position.copy(center).addScaledVector(dir, distance);
+    orbit.update();
+    draw();
+  }
   resizeControls=mountResizeControls(container,{
     frame:()=>resizeStyle==='dimensions'&&!pointPick&&!partPick&&!surfacePlacement.active&&!directDrag?.moved&&!boxSelect&&!cameraDrag&&(activeMode==='select'||activeMode==='scale')?resizeFrame:undefined,
     project:p=>{const v=p.clone().project(camera);return [(v.x+1)*container.clientWidth/2,(1-v.y)*container.clientHeight/2,v.z];},
@@ -1251,6 +1285,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     setWorkplaneFrame,
     getWorkplaneFrame: () => customWorkplane ? { origin: [...customWorkplane.origin] as Vec3, normal: [...customWorkplane.normal] as Vec3 } : null,
     setSectionPlane,
+    ensureVisible,
     modelBounds: currentModelBounds,
     dropSelection() {
       cancelTransform(); const updates: { id: string; transform: Transform }[] = [];

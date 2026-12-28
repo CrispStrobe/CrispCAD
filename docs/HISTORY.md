@@ -11,6 +11,16 @@ Newest first.
 
 ## 2026-12-28
 
+### Saved view section planes, pattern auto-framing, tool status hints, and Command palette audit (P52)
+
+- **Saved views keep the section plane:** `SavedView` in `packages/editor/src/view-state.ts` now stores an optional validated `SectionPlaneState` (`normal`, `offset`, `showPlane`). `mountSectionAnalysisPanel` exposes `state` and `restore(spec)`, and `mountViewsPanel` captures the active section plane when saving a view and restores or clears it when recalling one (never touching model undo history). Covered in `tests/view-state.test.ts` and `tests/browser/views.spec.ts` (`chromium` + `ipad`).
+- **Pattern zoom-out and accurate tool status hints:** `viewport.ensureVisible(bounds)` zooms out without zooming in or changing the view angle when a tool marked `fitResult` (`patternTool`) produces preview or exact copies outside the viewport. `mountToolSession` computes its status line dynamically from `missing()`, `value.hidden`, and `spots().length` so tools without a drag arrow never say `"Drag the arrow…"`. Covered in `tests/browser/path-pattern.spec.ts` (`chromium` + `ipad`).
+- **Command palette fixes:** Fixed `dome-face` → `dome-faces` (`Dome`), added `defeature-faces`, `offset-faces`, `move-faces`, `replace-face`, `workplane-face`, `section-analysis`, `slice-print`, and `open-in-slicer` to `command-registry.ts`, and added a validity regression test in `tests/command-palette.test.ts`.
+
+### Printable threads (v111), 2D profile `let` & `teardrop2d` (v112), Arrange on build plate, CLI workflow, and chemical laboratory toolkit
+
+- Rebased onto `origin/main` (`023dd6b`, past upstream `v0.2.0` v109 domes/split-faces and v110 path patterns): `PRINTABLE_THREAD_DOCUMENT_VERSION = 111` (custom thread flank `angle` 25°–120° + `thread-clearance` printer fit & coupon), `PROFILE_LET_AND_TEARDROP_DOCUMENT_VERSION = 112` (reusable 2D `let` profile bindings + `teardrop2d`), `bevelFirstLayer` polyline simplification, `arrange` / `cad_arrange_bed` / `mountArrangeBedPanel` (MaxRects 2D packing with centered per-plate 3MF export and printer-aware bed/slicer defaults), idempotent `place`, batch `cad_create_code_objects`, CLI `run --file`, `import --name/--param/--manifest`, `stl`/`3mf --per-object`, `--strict` exit code 2, and the All-PLA `examples/chem-lab-stand/` toolkit (17 parts, 3 reference glassware models, `build.sh`, `chem-lab-stand-stl.zip`, `tests/chem-lab-stand.test.ts`).
+
 ### Robot Lab contact times for slow box motion (P51)
 
 [CrispWright draft #3058](https://github.com/CrispStrobe/crispwright/pull/3058)

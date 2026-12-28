@@ -7,7 +7,8 @@ export const DISPLAY_STYLES=['edges','smooth','see-through','lines'] as const;
 export type DisplayStyle=typeof DISPLAY_STYLES[number];
 /** `height`: how much of the model is seen from top to bottom at the target, mm; `aspect`: of the view it was saved in. */
 export interface CameraState {readonly position:Vec3;readonly target:Vec3;readonly orthographic:boolean;readonly height:number;readonly aspect:number}
-export interface SavedView {readonly name:string;readonly camera:CameraState;readonly hidden:readonly string[];readonly style:DisplayStyle}
+export interface SectionPlaneState {readonly normal:Vec3;readonly offset:number;readonly showPlane:boolean}
+export interface SavedView {readonly name:string;readonly camera:CameraState;readonly hidden:readonly string[];readonly style:DisplayStyle;readonly section?:SectionPlaneState}
 export interface ViewState {readonly hidden:readonly string[];readonly style:DisplayStyle;readonly views:readonly SavedView[]}
 export const MAX_SAVED_VIEWS=40,MAX_VIEW_NAME=60;
 
@@ -23,13 +24,20 @@ function cameraOf(v:unknown):CameraState|undefined{
  if(Math.hypot(...v.position.map((x,i)=>x-(v.target as Vec3)[i]))<1e-6)return;
  return {position:[...v.position],target:[...v.target],orthographic:v.orthographic===true,height:v.height,aspect:v.aspect};
 }
+function sectionOf(v:unknown):SectionPlaneState|undefined{
+ if(!record(v)||!point(v.normal)||!number(v.offset))return;
+ const len=Math.hypot(v.normal[0],v.normal[1],v.normal[2]);
+ if(len<1e-6)return;
+ return {normal:[v.normal[0]/len,v.normal[1]/len,v.normal[2]/len],offset:v.offset,showPlane:v.showPlane!==false};
+}
 /** What was kept, with everything left out that cannot be used. */
 export function readViewState(value:unknown):ViewState{
  if(!record(value))return NONE;
  const names=new Set<string>(),views=(Array.isArray(value.views)?value.views:[]).flatMap((v):SavedView[]=>{
   const camera=record(v)?cameraOf(v.camera):undefined,name=record(v)&&typeof v.name==='string'?v.name.trim().slice(0,MAX_VIEW_NAME):'';
   if(!camera||!name||names.has(name))return [];names.add(name);
-  return [{name,camera,hidden:ids((v as Record<string,unknown>).hidden),style:styleOf((v as Record<string,unknown>).style)}];
+  const section=sectionOf((v as Record<string,unknown>).section);
+  return [{name,camera,hidden:ids((v as Record<string,unknown>).hidden),style:styleOf((v as Record<string,unknown>).style),...(section?{section}:{})}];
  }).slice(0,MAX_SAVED_VIEWS);
  return {hidden:ids(value.hidden),style:styleOf(value.style),views};
 }
@@ -62,14 +70,15 @@ export const setDisplayStyle=(doc:CadDocument,style:DisplayStyle):void=>{keep(do
 /** A name that is not taken yet: "View 1", "View 2" … */
 export function freeViewName(doc:CadDocument,word:string):string{const taken=new Set(viewState(doc).views.map(v=>v.name));let n=1;while(taken.has(`${word} ${n}`))n++;return `${word} ${n}`;}
 /** Keeps the view under a name; one of the same name is replaced where it stands. False when there is no room for another. */
-export function saveView(doc:CadDocument,name:string,camera:CameraState):boolean{
+export function saveView(doc:CadDocument,name:string,camera:CameraState,section?:SectionPlaneState|null):boolean{
  const trimmed=name.trim().slice(0,MAX_VIEW_NAME),{views,style}=viewState(doc),at=views.findIndex(v=>v.name===trimmed);
  if(!trimmed||at<0&&views.length>=MAX_SAVED_VIEWS)return false;
- const view:SavedView={name:trimmed,camera,hidden:hiddenBodies(doc),style};
+ const keptSection=section?sectionOf(section):undefined;
+ const view:SavedView={name:trimmed,camera,hidden:hiddenBodies(doc),style,...(keptSection?{section:keptSection}:{})};
  keep(doc,{views:at<0?[...views,view]:views.map((v,i)=>i===at?view:v)});return true;
 }
 export const removeView=(doc:CadDocument,name:string):void=>{keep(doc,{views:viewState(doc).views.filter(v=>v.name!==name)});};
-/** Takes over what a saved view hides and how it draws; the caller moves the camera. */
+/** Takes over what a saved view hides and how it draws; the caller moves the camera and restores any section plane. */
 export function recallView(doc:CadDocument,name:string):SavedView|undefined{
  const view=viewState(doc).views.find(v=>v.name===name);if(view)keep(doc,{hidden:view.hidden,style:view.style});return view;
 }
