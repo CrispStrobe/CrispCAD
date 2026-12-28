@@ -97,12 +97,26 @@ Counts include repeated parts in different presets. The comparison isolates mass
 
 ## Motion after the inertia correction
 
-The 28 December test run exposed three mechanisms whose contacts changed with the corrected inertia. All three checks use the standard 5 ms Jolt step. A reported pose rotates the original world coordinates and then adds a translation. Tracking the translation alone can mistake spin for travel. The Titan and Cyclone tests now transform a point on the moving part at its actual starting position.
+The 28 December test run exposed three mechanisms whose contacts changed with the corrected inertia. The first checks used the standard 5 ms Jolt step. A reported pose rotates the original world coordinates and then adds a translation. Tracking the translation alone can mistake spin for travel. The Titan and Cyclone tests now transform a point on the moving part at its actual starting position.
 
 - **Quasar** (`726fb9d2`). The ejector stopped at 59.04 mm. The square lower edge of the blank caught the exit detent. A CAD Script hull bevels both lower edges by 2 mm across the 11 mm width. The blank retains a flat top and has a volume of 1,056 mm³. The test requires the full 80 mm stroke, checks the blank centre against the dial edge before reversing and checks the return.
 - **Titan** (`1324bc78`). The stock moved off the pilot during indexing. The bed now uses convex prisms sliced at the socket ceiling, deck face and rail tops. The 76 bed pieces and 24 stock pieces preserve the pin and bore. Run `node scripts/generate-titan-vise-collisions.mjs --check` after rebuilding packages. The old test stopped short of contact. At 250 ms each jaw had travelled 16.81 mm from the 50 mm opening around 16 mm stock. The test checks the stock throughout that interval.
 - **Cyclone** (`ed9ba1ae`). The old puck used 135 convex pieces and the paddle stalled at 1.02°. The new CAD Script puck tapers from a 20 mm diameter to 16 mm at the top and needs one convex body. At 250 ms the paddle had turned 51.33° and the tracked point moved from 24 to 44.53 mm along Y. Run `node scripts/generate-cyclone-sorter-collisions.mjs --check` to verify the remaining custom shapes.
 
-### Limits of the motion checks
+### Sustained contact at two solver rates
 
-A longer Titan trace still loses alignment when both slides keep pushing at 120 mm/s with a 25 N limit and the indexer keeps turning at 4.5 rad/s. Inspect the first steps past 250 ms with the same commands as the test. Watch slider limits as well as stock position. In a separate Cyclone trace at 400 Hz the puck centre rose to 21.26 mm at 250 ms, compared with 9.80 mm at 200 Hz. Check the vertical motion and the contact with the paddle before relying on a higher solver rate. These traces cover new presets. Previously saved projects keep their original definitions.
+The first Titan check ended at 250 ms. With the indexer still turning at 4.5 rad/s and both jaws commanded to close at 120 mm/s with a 25 N limit, the stock left the pilot at 260 ms at 200 Hz and by 250 ms at 400 Hz. On Cyclone the issue was visible before the end of the sweep. In the 200 Hz trace the reported paddle contact depth jumped from about 0.005 to 12.13 mm in one step at 90 ms. The puck centre rose from 6 to 10.28 mm despite nearly zero vertical velocity. That jump is consistent with the solver correcting a deep overlap.
+
+Increasing solver iterations, adjusting convex radii and taking smaller steps did not reliably resolve both problems. In `5205377e` the solver looks for approaching contacts within 2 mm in scenes with self-collision disabled, at least two sliders and a loose dynamic part. Two closing jaws alone can cover 1.2 mm relative to one another in 5 ms. This is a world-wide prediction distance. It also applies to custom scenes matching those conditions. Other scenes keep 0.1 mm. Continuous collision detection and the 0.02 mm penetration allowance stay in place.
+
+Only Titan and Cyclone matched among the 22 robot assemblies. Titan also needed a continuous bearing surface. Grooves across the pad divided the contact into narrow edges, and even grooves near the ends made the result sensitive to the prediction distance. Both jaws now use the same CAD Script with flat pads and a rail clearance parameter of 0.25 mm per side. Saved designs retain their original scripts.
+
+Peak errors in millimetres, sampled at every solver step with the release WASM build. The stock centre is measured from the pilot axis and the puck height from its initial 6 mm.
+
+| Measurement | 200 Hz before | 200 Hz after | 400 Hz before | 400 Hz after |
+| --- | ---: | ---: | ---: | ---: |
+| Titan radial offset through 600 ms | 5.976 | 0.105 | 16.277 | 0.106 |
+| Titan vertical error from 50 mm | 12.675 | 0.070 | 18.297 | 0.139 |
+| Cyclone absolute height change through 250 ms | 13.714 | 0.009 | 15.877 | 0.016 |
+
+At both rates Titan reached its 120° stop with a 16.00 mm opening. Cyclone moved the puck 20.13 and 20.60 mm along Y. Run `tests/titan-vise.test.ts` and `tests/cyclone-sorter.test.ts` to repeat the checks. The tests sample position and slide limits throughout, check the opening continuously from 250 ms and compare the two puck paths every 5 ms within 1.5 mm. These checks cover the specified motions in simulation. Printed tolerances, motor performance and other loads still need physical testing.

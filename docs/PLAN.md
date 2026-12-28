@@ -46,13 +46,12 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P51 the current `main` to TestFlight, the web app and CrispWright | S |
-| 2 | P53 sustained clamping and puck lift | independent, M |
-| 3 | P52 parity with Onshape and SketchUp | S to M each |
-| 4 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
-| 5 | P37 printed joints | waiting for test prints |
-| 6 | P2 BrickWright `main` gates | other sessions own most of it |
-| 7 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 8 | P41 small follow-ups | P23 USD BRep upstream items only |
+| 2 | P52 parity with Onshape and SketchUp | S to M each |
+| 3 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
+| 4 | P37 printed joints | waiting for test prints |
+| 5 | P2 BrickWright `main` gates | other sessions own most of it |
+| 6 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 7 | P41 small follow-ups | P23 USD BRep upstream items only |
 | later | P6, P9, P10 | |
 | owner | P11 owner decisions and device work | |
 
@@ -64,8 +63,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
 - *Web app:* `npm run deploy:pages` ([RELEASING.md](RELEASING.md)).
 - *CrispWright* — finish the integrated GUI build and browser checks for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) using the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09). Retest the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058) on touch. The hosted CAD browser jobs require the `ci:browser` label. Check the browser results explicitly before merging. Update the table above when the SDK reaches CrispWright `main`.
-
-**P53. Stabilize [Titan and Cyclone under sustained contact](ROBOT-REDESIGN.md#limits-of-the-motion-checks).** Trace Titan past the first clamp while rotating and compare 200 and 400 Hz puck trajectories on Cyclone. Keep a regression for the stock staying on its pilot, the sliders respecting their limits and the puck remaining on the sorting surface through the sweep.
 
 **P52. Parity: next gaps (S to M each, independent).** Owner's goal: at least what CrispWright, Onshape and SketchUp can do.
 - Patterns along a line drawn on a face of a body, and pipes along one (both refuse it today). **Done when** both kernels follow the line and a change of the face, with tests.

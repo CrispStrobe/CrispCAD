@@ -11,6 +11,16 @@ Newest first.
 
 ## 2026-12-28
 
+### Sustained clamping and puck contact (P53)
+
+[5205377e](https://github.com/CrispStrobe/CrispCAD/commit/5205377e77278ba00f76131d4c0c13e3eaff83bc) gives Titan two flat CAD Script jaw pads and adjusts contact prediction in worlds with at least two sliders, self-collision off and loose stock. Only Titan and Cyclone qualified among the 22 assemblies. The [motion report](ROBOT-REDESIGN.md#sustained-contact-at-two-solver-rates) records the failed experiments, scope and measurements. At 200 and 400 Hz the peak stock offset stayed below 0.11 mm through 600 ms and the puck stayed within 0.017 mm of its starting height through 250 ms.
+
+The package and standalone TypeScript checks passed, as did 58 focused tests and a rerun of 18 with stronger motion assertions. Both collision generators reproduced their data and all 68 catalog checks passed. Only the Titan assembly and print layout previews changed.
+
+The clean 957-file SDK passed the Jolt and shared interaction checks, nine fetch pin tests and 71 project compatibility checks through version 110. All 22 projects reproduced from source and embedded documents. Compared with `ed9ba1ae`, only the two jaw scripts inside Titan changed. The packaged worker ran Quasar's full stroke and return in Chromium. Titan reached 120° with a 16.00 mm opening and Cyclone moved the puck 20.13 mm along Y.
+
+CrispWright draft [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) (`2b68b54410`) and the stacked Robot Lab draft [#3058](https://github.com/CrispStrobe/crispwright/pull/3058) (`f195664b7b`) contain the same SDK and projects. Integrated GUI and touch checks remain part of P51.
+
 ### SDK and catalog checks (P50, P51)
 
 The TypeScript packages, standalone web app, offline bundle and
