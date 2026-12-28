@@ -11,6 +11,34 @@ Newest first.
 
 ## 2026-12-28
 
+### CrispWright production GUI and touch checks (P51)
+
+The production GUI built on the stacked branch at `f195664b7b` with
+CrispCAD `5205377e`. All 957 SDK assets and 22 robot archives matched.
+All seven CAD browser variants passed in Chromium, including emulated
+iPad touch. The CAD-disabled build kept the controls hidden and made
+no SDK requests even with a saved opt-in. The pin check caught all
+19 mutations and restored all nine files byte for byte.
+
+Quasar, Titan and Cyclone ran their shipped programs with the original
+widget defaults through Stop and Reset. A screenshot could span the
+entire Quasar press. [#3057](https://github.com/CrispStrobe/crispwright/pull/3057)
+(`3f5210b818`) checks the recorded motion even when the live capture
+misses a phase. The ram was below −3 mm in 66 samples and reached
+−5.03 mm. The ejector reached 80.27 mm and returned.
+
+Robot Lab [#3058](https://github.com/CrispStrobe/crispwright/pull/3058)
+(`09c2b0c204`, integrated at `8ffec957f8`) passed both emulated touch
+runs. Driving the crane directly prevented the example program from
+holding the winch during the test. The 350 ms contact selected the
+correct pose and 85.11 mm free line. At 30 Hz the pose fell between
+frames and the labelled reading came from the preceding sample.
+Both runs preserved the live stop and reversed successfully. The replay
+still reports two unresolved intervals for the outrigger against the
+floor. All 92 focused tests, the separate edited crane worker check and
+both lesson tests passed. The generator reproduced 314 lessons including
+the updated English and German crane instructions.
+
 ### Sustained clamping and puck contact (P53)
 
 [5205377e](https://github.com/CrispStrobe/CrispCAD/commit/5205377e77278ba00f76131d4c0c13e3eaff83bc) gives Titan two flat CAD Script jaw pads and adjusts contact prediction in worlds with at least two sliders, self-collision off and loose stock. Only Titan and Cyclone qualified among the 22 assemblies. The [motion report](ROBOT-REDESIGN.md#sustained-contact-at-two-solver-rates) records the failed experiments, scope and measurements. At 200 and 400 Hz the peak stock offset stayed below 0.11 mm through 600 ms and the puck stayed within 0.017 mm of its starting height through 250 ms.
@@ -19,7 +47,7 @@ The package and standalone TypeScript checks passed, as did 58 focused tests and
 
 The clean 957-file SDK passed the Jolt and shared interaction checks, nine fetch pin tests and 71 project compatibility checks through version 110. All 22 projects reproduced from source and embedded documents. Compared with `ed9ba1ae`, only the two jaw scripts inside Titan changed. The packaged worker ran Quasar's full stroke and return in Chromium. Titan reached 120° with a 16.00 mm opening and Cyclone moved the puck 20.13 mm along Y.
 
-CrispWright draft [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) (`2b68b54410`) and the stacked Robot Lab draft [#3058](https://github.com/CrispStrobe/crispwright/pull/3058) (`f195664b7b`) contain the same SDK and projects. Integrated GUI and touch checks remain part of P51.
+CrispWright draft [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) (`2b68b54410`) and the stacked Robot Lab draft [#3058](https://github.com/CrispStrobe/crispwright/pull/3058) (`f195664b7b`) contain the same SDK and projects.
 
 ### SDK and catalog checks (P50, P51)
 
