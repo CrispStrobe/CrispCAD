@@ -61,12 +61,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 ### Next
 
 **P50. Hidden bodies, saved views and drawing styles: finish (S).** On `main` since `650cbf30`; code in `packages/editor/src/view-state.ts`, `views-panel.ts`, `viewport.ts` (`applyStyle`, `setHidden`).
-- *Seen in screenshots, to fix:* with **Lines only** the edges of bodies that are not selected are nearly invisible on the dark background (outline colour `#172a36` in `viewport.ts`; needs a light one in this style and dark ones in
-  light mode; `setSelection` sets the colour too). The panel covers part of the model at 1280 × 720. The icon **Show only this** looks almost like **Fit**. With the longer action bar the two left bars stand side by side at that size.
-- *Browser specs, not yet passed:* `views.spec.ts` has never passed (at a load of 70 to 150 it timed out at different clicks, and a page did not load; not run on `ipad`). The same steps with direct clicks on desktop all gave the right state, at a steady frame rate.
-  `split-tool.spec.ts:17` (`chromium`: a value stayed empty instead of 86) and `keep-tool.spec.ts:10` (`ipad`: a screenshot timed out) failed once at that load; whether load or this change is the reason is open.
-  `keep-tool` and `move-snap` passed on `chromium`, `move-snap` on `ipad`; `view-bars.spec.ts` did not run.
-- *To do:* fix the above, `npx tsc -b && npm run -s build`, then `views`, `view-bars`, `keep-tool`, `split-tool` and `move-snap` on `chromium` and `ipad` when the load is below about 20, and the full vitest suite once (only the four files concerned have run).
+- At a local load below 20, run `npx tsc -b && npm run -s build` and the full Vitest suite. Run `views`, `view-bars`, `keep-tool`, `split-tool` and `move-snap` on desktop and iPad in the shared Chromium. Check the 1280 × 720 toolbar layout, Views docking and Lines only contrast in both colour modes. Inspect the screenshots.
+- In the same browser pass, run `mesh-repair` and `printer-fits` for [repair inspection](MESH-REPAIR.md) and the [empty slice check](REPAIR-BENCHMARK.md). Verify navigating through marks and returning to the prior view on the local Gogo-Robo sample.
 
 **Done when** all pass and the screenshots of `views.spec.ts` look right on both.
 

@@ -9,6 +9,40 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-28
+
+### Inspect repaired surfaces and catch empty toolpaths (P27, P42)
+
+In `4f7de031` [mesh repair](MESH-REPAIR.md) measures sampled surface
+distances in both directions. The CLI compares the original to the reopened
+STL. The editor shows the deviation on each face and can focus on individual
+defects, wall samples and the worst gap. Camera changes stay out of history.
+The 3,214-triangle local sample again produced the same 3,212-triangle file
+byte for byte. Its largest sampled gap was below 0.000001 mm.
+
+The [offline benchmark](REPAIR-BENCHMARK.md) processed 185 bundled parts
+and 549 variants with a missing, duplicated or reversed triangle. All 734
+were closed on reinspection and exported identically on the next pass.
+On one low-priority build server core, repair took 3.10 ms at the median
+and 13.78 ms at the 95th percentile. Including slicing, the run took 31.12 s
+and the process peaked at 318 MiB RSS.
+
+The first run found 11 parts and 33 variants with layers but no model
+extrusion. The built-in slicer now refuses empty, skirt-only and brim-only
+jobs. The editor clears the previous result on retry and close. On rerun
+690 cases generated paths and all 44 empty cases gave a specific warning
+at 0.42 mm line width. No automatic changes to orientation or line width.
+
+### Views and verification (P50)
+
+The same commit gives Views its own space beside or below the canvas.
+Line colours follow the background and baseplate. The Show only this icon
+and compact desktop toolbar spacing changed. TypeScript, German message
+checks and 64 distinct focused Vitest cases passed across nine files.
+The local shared-browser check of the preceding repair UI verified the
+sample's markers, wall screening, Apply and Undo. Visual verification of
+the new controls and layout remains in [P50](PLAN.md).
+
 ## 2026-12-27
 
 ### Review and repair STL files (P27)
