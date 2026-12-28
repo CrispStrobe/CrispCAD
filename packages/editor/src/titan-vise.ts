@@ -23,6 +23,15 @@ export const titanViseDimensions=Object.freeze({
 
 const program=(source:string):CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:'// Original Titan 3-axis rotary vise part; BSD-3-Clause. Millimetres.\n'+source.trim()+'\n'});
 
+// Opposed flat faces bear on the full width of the octagonal stock.
+// The right jaw is the same print rotated 180 degrees on the bed.
+const jawSource=`param railClearance:mm=0.25;
+let shoe=move([0,0,2],box(16,35,4));
+let cheek=move([-2,0,10],box(12,27,14));
+let pad=move([5,0,11],box(6,27,12));
+let ways=forValues(y,[-12,12],move([0,y,1],box(20,4 mm + 2 * railClearance,3)));
+return subtract(union(shoe,cheek,pad),ways);`;
+
 export const titanVisePartPrograms={
  base:program(`param bolt:mm=1.8;
 let shoe=extrude(6,[[-60,-30],[-48,-42],[48,-42],[60,-30],[60,30],[48,42],[-48,42],[-60,30]]);
@@ -41,21 +50,8 @@ let socket=move([0,0,0],cylinder(2.65,5,24));
 let pilot=move([0,0,8],cylinder(2.6,6,20));
 return subtract(union(slide,boss,rails,pilot),socket,cylinder(1.1,26,16));`),
 
- jawLeft:program(`param tooth:mm=1.2;
-let shoe=move([0,0,2],box(16,35,4));
-let cheek=move([-2,0,10],box(12,27,14));
-let pad=move([5,0,11],box(6,27,12));
-let grooves=forRange(i,-3,3,1,move([8,i*3.5,11],rotate([0,0,45],box(tooth,tooth,16))));
-let ways=forValues(y,[-12,12],move([0,y,1],box(20,4.5,3)));
-return subtract(union(shoe,cheek,pad),grooves,ways);`),
-
- jawRight:program(`param tooth:mm=1.2;
-let shoe=move([0,0,2],box(16,35,4));
-let cheek=move([-2,0,10],box(12,27,14));
-let pad=move([5,0,11],box(6,27,12));
-let grooves=forRange(i,-3,3,1,move([8,i*3.5,11],rotate([0,0,45],box(tooth,tooth,16))));
-let ways=forValues(y,[-12,12],move([0,y,1],box(20,4.5,3)));
-return subtract(union(shoe,cheek,pad),grooves,ways);`),
+ jawLeft:program(jawSource),
+ jawRight:program(jawSource),
 
  workpiece:program(`param bore:mm=3;
 let stock=extrude(18,[[-8,-5],[-5,-8],[5,-8],[8,-5],[8,5],[5,8],[-5,8],[-8,5]]);

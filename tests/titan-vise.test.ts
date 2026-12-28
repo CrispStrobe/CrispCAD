@@ -7,7 +7,7 @@ import {createGeometryKernel,exportSTL,checkModelLibrarySTL} from '@brickwright/
 import type {GeometryKernel} from '@brickwright/cad-geometry';
 import {createCadSession,parseDocument,serializeDocument,localToWorldPoint,rotatePoint} from '@brickwright/cad-core';
 import {createPhysicsWorld,prepareDocumentCollisions} from '../packages/physics/src/index.js';
-import {createTitanViseDocument,createTitanVisePart,titanVisePartPrograms,TITAN_VISE_ID} from '../packages/editor/src/titan-vise.js';
+import {createTitanViseDocument,createTitanVisePart,titanViseDimensions,titanVisePartPrograms,TITAN_VISE_ID} from '../packages/editor/src/titan-vise.js';
 import type {TitanVisePart} from '../packages/editor/src/titan-vise.js';
 import {createPresetDocument,shapeCatalog} from '../packages/editor/src/shapes.js';
 
@@ -74,34 +74,46 @@ for(const part of Object.keys(titanVisePartPrograms) as TitanVisePart[]){
  });
 }
 
-it('rotates indexer A and clamps opposing jaws B/C onto workpiece in Jolt physics simulation',async()=>{
+it('keeps Titan stock on its pilot under sustained clamping and indexing at 200 and 400 Hz',async()=>{
  const doc=createTitanViseDocument();
  const geometry=kernel.evaluate(doc);
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
- const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.6,groundRestitution:.05});
- try{
-  world.setHingeMotor('indexer-a',4.5,.25);
-  // The pose is a transform on world coordinates. Its translation alone
-  // is not the centre of the stock when the workpiece rotates.
-  const centre=localToWorldPoint([0,0,9],doc.nodes.workpiece.transform);
-  for(let i=0;i<50;i++){
-   if(i===20){
-    world.setSliderMotor('jaw-left-b',120,25);
-    world.setSliderMotor('jaw-right-c',120,25);
+ // The pose is a transform on world coordinates. Its translation alone
+ // is not the centre of the stock when the workpiece rotates.
+ const centre=localToWorldPoint([0,0,9],doc.nodes.workpiece.transform);
+ for(const solverHz of [200,400]){
+  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.6,groundRestitution:.05,solverHz});
+  try{
+   world.setHingeMotor('indexer-a',4.5,.25);
+   const closingStep=solverHz*.1;
+   const clampCheckStep=solverHz*.25;
+   for(let i=0;i<solverHz*.6;i++){
+    if(i===closingStep){
+     world.setSliderMotor('jaw-left-b',120,25);
+     world.setSliderMotor('jaw-right-c',120,25);
+    }
+    world.step(1/solverHz);
+    const step=i+1;
+    const sample=`${solverHz} Hz at ${step*1000/solverHz} ms`;
+    const p=world.pose('workpiece');
+    const point=new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
+    expect(Math.hypot(point.x,point.y),`stock radial offset, ${sample}`).toBeLessThan(.4); // 3 mm bore over a 2.6 mm pilot
+    expect(Math.abs(point.z-50),`stock vertical offset, ${sample}`).toBeLessThan(.25);
+
+    const left=world.sliderPosition('jaw-left-b'),right=world.sliderPosition('jaw-right-c');
+    expect(Math.min(left,right),`minimum jaw travel, ${sample}`).toBeGreaterThanOrEqual(-.3);
+    expect(Math.max(left,right),`maximum jaw travel, ${sample}`).toBeLessThanOrEqual(17.3);
+    if(step>=clampCheckStep){
+     expect(world.hingeAngle('indexer-a')*180/Math.PI,sample).toBeGreaterThan(60);
+     // At 250 ms the jaws reach the 16 mm workpiece from their 50 mm opening.
+     expect(Math.abs(left-right),`jaw symmetry, ${sample}`).toBeLessThan(.2);
+     expect(Math.abs(50-left-right-16),`jaw opening error, ${sample}`).toBeLessThan(.5);
+    }
    }
-   world.step(.005);
-   const p=world.pose('workpiece');
-   const point=new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
-   expect(Math.hypot(point.x,point.y)).toBeLessThan(.4); // 3 mm bore over a 2.6 mm pilot
-   expect(Math.abs(point.z-50)).toBeLessThan(.25);
+   const finalAngle=world.hingeAngle('indexer-a')*180/Math.PI;
+   expect(Math.abs(finalAngle-titanViseDimensions.indexerLimitDeg),`indexer stop at ${solverHz} Hz`).toBeLessThan(.5);
+  }finally{
+   world.dispose();
   }
-  expect(world.hingeAngle('indexer-a')*180/Math.PI).toBeGreaterThan(60);
-  // 25 closing steps stop short of contact. At 30 the jaws have
-  // reached the 16 mm workpiece from their initial 50 mm opening.
-  const left=world.sliderPosition('jaw-left-b'),right=world.sliderPosition('jaw-right-c');
-  expect(Math.abs(left-right)).toBeLessThan(.2);
-  expect(Math.abs(50-left-right-16)).toBeLessThan(.5);
- }finally{
-  world.dispose();
  }
-},420000);
+},600_000);

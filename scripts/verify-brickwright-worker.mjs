@@ -113,12 +113,15 @@ try{
  await advance(2);
  await slider('jaw-left-b',120,25);
  await slider('jaw-right-c',120,25);
- const vise=await advance(3);
- const stock=point(vise,'workpiece',[0,0,50.2]);
- const opening=50-vise.linearPositions['jaw-left-b']-vise.linearPositions['jaw-right-c'];
- console.log('Titan opening and stock at 250 ms (mm)',opening,stock.toArray());
- assert.ok(vise.angles['indexer-a']>60&&Math.abs(opening-16)<.5);
- assert.ok(Math.hypot(stock.x,stock.y)<.4&&Math.abs(stock.z-50)<.25);
+ for(const ms of [250,600]){
+  const vise=await advance(ms===250?3:7);
+  const stock=point(vise,'workpiece',[0,0,50.2]);
+  const opening=50-vise.linearPositions['jaw-left-b']-vise.linearPositions['jaw-right-c'];
+  console.log(`Titan opening and stock at ${ms} ms (mm)`,opening,stock.toArray());
+  assert.ok(vise.angles['indexer-a']>60&&Math.abs(opening-16)<.5);
+  assert.ok(Math.hypot(stock.x,stock.y)<.4&&Math.abs(stock.z-50)<.25);
+  if(ms===600)assert.ok(Math.abs(vise.angles['indexer-a']-120)<.5);
+ }
  await park();
 
  await start('cyclone');
@@ -128,7 +131,7 @@ try{
  const sweep=await advance(5);
  const puck=point(sweep,'puck-1',[34,24,6]);
  console.log('Cyclone paddle (deg) and puck at 250 ms (mm)',sweep.angles['sweeper-c'],puck.toArray());
- assert.ok(sweep.angles['sweeper-c']>10&&puck.y>29);
+ assert.ok(sweep.angles['sweeper-c']>10&&puck.y>42&&Math.abs(puck.z-6)<.5);
  await park();
  console.log('PASS packaged simulation worker',manifest.commit);
 }finally{

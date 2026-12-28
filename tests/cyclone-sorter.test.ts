@@ -71,32 +71,43 @@ for(const part of Object.keys(cycloneSorterPartPrograms) as CycloneSorterPart[])
  });
 }
 
-it('positions gantry A/B and sweeps puck-1 with servo C in Jolt physics simulation',async()=>{
+it('positions gantry A/B and sweeps puck-1 along the sorting surface at 200 and 400 Hz',async()=>{
  const doc=createCycloneSorterDocument();
  const geometry=kernel.evaluate(doc);
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
- const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.25,groundRestitution:.05});
- try{
-  // A pose rotates the original world coordinates around the origin.
-  // Track the centre of the puck so a spin in place cannot pass as travel.
-  const centre=localToWorldPoint([0,0,6],doc.nodes['puck-1'].transform);
-  const position=()=>{
-   const p=world.pose('puck-1');
-   return new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
-  };
-  const puck0=position();
+ // A pose rotates the original world coordinates around the origin.
+ // Track the centre of the puck so a spin in place cannot pass as travel.
+ const centre=localToWorldPoint([0,0,6],doc.nodes['puck-1'].transform);
+ const path:Vector3[]=[];
+ for(const solverHz of [200,400]){
+  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.25,groundRestitution:.05,solverHz});
+  try{
+   const position=()=>{
+    const p=world.pose('puck-1');
+    return new Vector3(...centre).applyQuaternion(new Quaternion(...p.quaternion)).add(new Vector3(...p.positionMm));
+   };
+   const puck0=position();
+   let puck1=puck0;
 
-  world.setSliderMotor('gantry-a',80,15);
-  world.setSliderMotor('gantry-b',120,15);
-  world.setHingeMotor('sweeper-c',3.5,.2);
-  for(let i=0;i<50;i++)world.step(.005);
+   world.setSliderMotor('gantry-a',80,15);
+   world.setSliderMotor('gantry-b',120,15);
+   world.setHingeMotor('sweeper-c',3.5,.2);
+   for(let step=1;step<=solverHz*.25;step++){
+    world.step(1/solverHz);
+    puck1=position();
+    // Compare the same physical time every 5 ms, including the first impact.
+    if(solverHz===200)path.push(puck1);
+    else if(step%2===0)expect(puck1.distanceTo(path[step/2-1]),`path difference at ${step*1000/solverHz} ms`).toBeLessThan(1.5);
+    expect(Math.abs(puck1.z-6),`puck height at ${solverHz} Hz after ${step*1000/solverHz} ms`).toBeLessThan(.5);
+   }
 
-  const puck1=position();
-  expect(world.sliderPosition('gantry-a')).toBeGreaterThan(5);
-  expect(world.sliderPosition('gantry-b')).toBeGreaterThan(5);
-  expect(world.hingeAngle('sweeper-c')*180/Math.PI).toBeGreaterThan(10);
-  expect(puck1.y-puck0.y).toBeGreaterThan(5);
- }finally{
-  world.dispose();
+   const sample=`${solverHz} Hz at 250 ms`;
+   expect(world.sliderPosition('gantry-a'),sample).toBeGreaterThan(5);
+   expect(world.sliderPosition('gantry-b'),sample).toBeGreaterThan(5);
+   expect(world.hingeAngle('sweeper-c')*180/Math.PI,sample).toBeGreaterThan(10);
+   expect(puck1.y-puck0.y,sample).toBeGreaterThan(18);
+  }finally{
+   world.dispose();
+  }
  }
-},240_000); // Collision shapes and 50 Jolt steps; CPU-bound: about 17 s at load 45, over 100 s on a saturated machine.
+},420_000);

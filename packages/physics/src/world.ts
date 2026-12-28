@@ -123,7 +123,24 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   gravityScale=scale;
  }
  setGravity(1);
- const tuning=new J.PhysicsSettings();tuning.mDeterministicSimulation=true;tuning.mUseBodyPairContactCache=false;tuning.mAllowSleeping=false;tuning.mManifoldTolerance=.00001;tuning.mContactPointPreserveLambdaMaxDistSq=.00000001;tuning.mPenetrationSlop=.00002;tuning.mSpeculativeContactDistance=.0001;tuning.mMinVelocityForRestitution=.1;tuning.mNumVelocitySteps=20;tuning.mNumPositionSteps=8;system.SetPhysicsSettings(tuning);J.destroy(tuning);
+ const tuning=new J.PhysicsSettings();
+ tuning.mDeterministicSimulation=true;tuning.mUseBodyPairContactCache=false;tuning.mAllowSleeping=false;
+ tuning.mManifoldTolerance=.00001;tuning.mContactPointPreserveLambdaMaxDistSq=.00000001;
+ tuning.mPenetrationSlop=.00002;tuning.mSpeculativeContactDistance=.0001;
+ // Two closing slides or a moving gantry can cover more than a millimetre
+ // relative to loose stock in a controller tick. Predict these contacts
+ // before deep overlap can give a thin convex piece the wrong normal.
+ // Keep the 0.02 mm penetration allowance and continuous collision casts.
+ if(sceneSettings.selfCollisions===false&&doc.joints){
+  const sliders=doc.joints.filter(j=>j.kind==='slider');
+  if(sliders.length>=2){
+   const linked=new Set(doc.joints.flatMap(j=>[j.bodyA,j.bodyB]));
+   const loose=meshes.some(({id})=>!linked.has(id)&&id!==fixedBase&&doc.nodes[id].physics?.motion!=='static'&&doc.nodes[id].physics?.collisionMode!=='none');
+   if(loose)tuning.mSpeculativeContactDistance=.002;
+  }
+ }
+ tuning.mMinVelocityForRestitution=.1;tuning.mNumVelocitySteps=20;tuning.mNumPositionSteps=8;
+ system.SetPhysicsSettings(tuning);J.destroy(tuning);
  const bodyMass=new Map<string,number>();let grab:{id:string;local:number[];target:Vec3}|undefined;
  const quaternionPoint=(p:number[],q:number[])=>{const [x,y,z,w]=q,[a,b,c]=p,u=2*(y*c-z*b),v=2*(z*a-x*c),t=2*(x*b-y*a);return [a+w*u+y*t-z*v,b+w*v+z*u-x*t,c+w*t+x*v-y*u];};
  const ownedBodies:any[]=[],byId=new Map<string,any>(),constraints=new Map<string,any>();let disposed=false,elapsed=0,contactListener:any,partFilter:any;
