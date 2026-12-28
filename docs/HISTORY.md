@@ -11,6 +11,26 @@ Newest first.
 
 ## 2026-12-28
 
+### Robot Lab contact times for slow box motion (P51)
+
+[CrispWright draft #3058](https://github.com/CrispStrobe/crispwright/pull/3058)
+at `8562b9cfb3` uses the Build editor's box overlap threshold on a face
+whose orientation stays fixed. The replay check accounts separately
+for rounding in world coordinates and in local rotations. The travel
+suite now brackets all 5,292 calculated arm crossings, including the
+1,884 previously unresolved cases. The 16 nanoradian example gives
+74.829–74.854 ms. A moving inclined floor added 6,912 bounded cases
+through 100 m. At a 10 km offset the check found all 1,728 contacts
+and withheld 380 uncertain lower bounds.
+
+Both replay lengths on five standard robots covered 598 pairs with
+zero unresolved checks. The scripted crane's 200 Hz contact interval
+narrowed from 4.88 to 0.61 microseconds. The motor and line readings
+were unchanged at all five sampling rates. All 82 focused tests,
+four worker checks, the dependency scope check and two isolated
+Chromium touch checks passed. The previous integrated GUI build
+predates this change.
+
 ### Robot Lab replay timing and slow contacts (P51)
 
 In [CrispWright #3058](https://github.com/CrispStrobe/crispwright/pull/3058),
