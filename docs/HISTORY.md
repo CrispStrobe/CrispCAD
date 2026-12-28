@@ -11,6 +11,35 @@ Newest first.
 
 ## 2026-12-28
 
+### Robot Lab contact times in the integrated editor (P51)
+
+The crane's two front feet crossed the 0.2 mm floor allowance in one
+recording interval. In [CrispWright #3058](https://github.com/CrispStrobe/crispwright/pull/3058),
+`6b4c448833` narrowed the first overlap across all candidate parts.
+The CLI and worker initially agreed on the left foot. The production
+browser showed the right. Build preserved twelve decimal places in
+edited transforms and the Plain mat changed the starting pose.
+
+`4eea8d5e9d` corrected the search near the ends of perpendicular
+shafts and along fixed box faces. All 2,352 calculated shaft crossings
+fell within the revised bounds. The previous bounds missed 1,176. Both
+replay lengths on the five standard models covered 598 body pairs
+including 87 exclusions, with zero unresolved checks. The LEGO
+checker runs independently of CrispCAD’s mesh checks and CAD solver.
+
+`462d9b4bd0` matches Build precision and accepts an optional `mat` in
+replay scripts. With the Plain mat and 35 ms samples, all eleven poses
+through 350 ms agreed between Node and Chromium. The right front
+foot crossed first between 343.480 and 343.494 ms on the interpolated
+path. The 36 mm hoist replay covered all 91 pairs, including 14
+exclusions, with zero unresolved checks.
+
+All 101 focused tests and two worker checks passed. The two CPU
+hosts produced byte-identical traces for the 194 samples. The rebuilt
+production GUI passed both hoist and motion checks with emulated touch
+in Chromium. The build preserved all 957 SDK assets and 22 robot
+projects and passed the startup payload check.
+
 ### CrispWright production GUI and touch checks (P51)
 
 The production GUI built on the stacked branch at `f195664b7b` with
@@ -33,10 +62,10 @@ runs. Driving the crane directly prevented the example program from
 holding the winch during the test. The 350 ms contact selected the
 correct pose and 85.11 mm free line. At 30 Hz the pose fell between
 frames and the labelled reading came from the preceding sample.
-Both runs preserved the live stop and reversed successfully. The replay
-still reports two unresolved intervals for the outrigger against the
-floor. All 92 focused tests, the separate edited crane worker check and
-both lesson tests passed. The generator reproduced 314 lessons including
+Both runs preserved the live stop and reversed successfully. That run
+reported two unresolved checks for the outriggers against the floor.
+All 92 focused tests, the separate edited crane worker check and both
+lesson tests passed. The generator reproduced 314 lessons including
 the updated English and German crane instructions.
 
 ### Sustained clamping and puck contact (P53)
