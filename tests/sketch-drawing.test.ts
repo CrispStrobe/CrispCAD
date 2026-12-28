@@ -16,6 +16,15 @@ const near=(a:number[],b:number[])=>{expect(a.length).toBe(b.length);a.forEach((
 const polygonArea=(loop:SketchPoint[])=>loop.reduce((s,a,i)=>{const b=loop[(i+1)%loop.length];return s+(a[0]*b[1]-b[0]*a[1])/2;},0);
 
 describe('areas of a drawn sketch',()=>{
+ it('splits a major arc at both crossings beyond its chord in either direction',()=>{
+  // Unit circle with the right quadrant removed. The vertical line lies
+  // outside the endpoint box, across the extremum at the negative X axis.
+  const h=Math.SQRT1_2,points:Record<string,SketchPoint>={a:[h,h],b:[h,-h],c:[-.8,-2],d:[-.8,2]};
+  const bulge=Math.tan(3*PI/8),cap=Math.acos(.8)-.8*.6;
+  for(const arc of [`arc a b ${bulge}`,`arc b a ${-bulge}`]){
+   near(sizes(drawing(points,[arc,'line a b','line c d'])),[cap,3*PI/4+.5-cap]);
+  }
+ });
  it('makes a circle in a rectangle a hole and a rectangle in that circle an island',()=>{
   const a=box('a',0,0,40,40),b=box('b',18,18,4,4),p=drawing({...a.points,...b.points,m:[20,20]},[...a.curves,...b.curves,'circle m 10']);
   near(sizes(p),[16,100*PI-16,1600-100*PI]);

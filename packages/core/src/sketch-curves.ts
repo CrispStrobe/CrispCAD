@@ -22,6 +22,28 @@ export function shapeOf(profile:Pick<SketchDrawingProfile,'points'>,curve:DrawnC
 }
 export const at=(s:Shape,u:number):SketchPoint=>s.type==='line'?[s.a[0]+u*(s.b[0]-s.a[0]),s.a[1]+u*(s.b[1]-s.a[1])]:[s.center[0]+s.radius*Math.cos(s.start+u*s.sweep),s.center[1]+s.radius*Math.sin(s.start+u*s.sweep)];
 export const lengthOf=(s:Shape)=>s.type==='line'?dist(s.a,s.b):Math.abs(s.sweep)*s.radius;
+/** Bounds for the pair filter in arrangeDrawing. A short arc may have a
+ * supporting circle many letters wide. Only the endpoints and the cardinal
+ * directions crossed by the sweep can be extrema. */
+export function meetingBounds(s:Shape):[number,number,number,number]{
+ if(s.type==='line')return [Math.min(s.a[0],s.b[0]),Math.min(s.a[1],s.b[1]),Math.max(s.a[0],s.b[0]),Math.max(s.a[1],s.b[1])];
+ const [x,y]=s.center,r=s.radius;
+ if(s.full)return [x-r,y-r,x+r,y+r];
+ const a=at(s,0),b=at(s,1);
+ let left=Math.min(a[0],b[0]),bottom=Math.min(a[1],b[1]),right=Math.max(a[0],b[0]),top=Math.max(a[1],b[1]);
+ const end=s.start+s.sweep,quarter=TAU/4;
+ for(let k=Math.ceil(Math.min(s.start,end)/quarter);k<=Math.max(s.start,end)/quarter;k++){
+  switch((k%4+4)%4){
+   case 0:right=x+r;break;
+   case 1:top=y+r;break;
+   case 2:left=x-r;break;
+   case 3:bottom=y-r;break;
+  }
+ }
+ // The intersection of the supporting curves may be within NEAR of
+ // both endpoints. Keep that margin, bounded by the old circle box.
+ return [Math.max(x-r,left-NEAR),Math.max(y-r,bottom-NEAR),Math.min(x+r,right+NEAR),Math.min(y+r,top+NEAR)];
+}
 /** Where along the curve (0 to 1) it comes nearest to p, and how near. */
 export function nearestOn(s:Shape,p:P):{u:number;d:number}{
  let u:number;

@@ -11,7 +11,7 @@
  * first point to its second.
  */
 import {t} from './i18n.js';
-import {NEAR,TAU,at,dist,lengthOf,meetings,nearestOn,shapeOf} from './sketch-curves.js';
+import {NEAR,TAU,at,dist,lengthOf,meetingBounds,meetings,nearestOn,shapeOf} from './sketch-curves.js';
 import type {P} from './sketch-curves.js';
 import {checkMakers} from './sketch-made.js';
 import type {DrawnMaker} from './sketch-made.js';
@@ -103,7 +103,7 @@ export interface DrawnArrangement {
 
 export function arrangeDrawing(profile:Pick<SketchDrawingProfile,'points'|'curves'>):DrawnArrangement{
  const curves=profile.curves.filter(c=>!c.construction).flatMap(c=>{const shape=shapeOf(profile,c);return shape?[{id:c.id,shape}]:[];});
- const boxes=curves.map(({shape:s})=>s.type==='line'?[Math.min(s.a[0],s.b[0]),Math.min(s.a[1],s.b[1]),Math.max(s.a[0],s.b[0]),Math.max(s.a[1],s.b[1])]:[s.center[0]-s.radius,s.center[1]-s.radius,s.center[0]+s.radius,s.center[1]+s.radius]);
+ const boxes=curves.map(({shape})=>meetingBounds(shape));
  const cuts=curves.map(({shape})=>shape.type==='arc'&&shape.full?[] as number[]:[0,1]);
  const cut=(i:number,p:P)=>{const {u,d}=nearestOn(curves[i].shape,p);if(d<NEAR)cuts[i].push(u);};
  for(let i=0;i<curves.length;i++)for(let j=i+1;j<curves.length;j++){
