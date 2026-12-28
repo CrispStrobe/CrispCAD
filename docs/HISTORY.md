@@ -11,6 +11,34 @@ Newest first.
 
 ## 2026-12-28
 
+### Robot Lab replay timing and slow contacts (P51)
+
+In [CrispWright #3058](https://github.com/CrispStrobe/crispwright/pull/3058),
+`1a74a89917` timestamps the recorded pose at the last completed
+physics step. The VM clock still controls sampling. A backed-up worker
+keeps the fractional step when dropping excess time.
+
+The replay CLI accepts `sampleHz` from 1 through 200. At 30 Hz the
+right front foot of the crane crossed the overlap allowance between
+341.689 and 341.694 ms, down from a preview at 344.47 ms. At 200 Hz
+the bounds were 341.967 to 341.973 ms. Each range covers interpolation
+between the poses in that recording. Motor and rope readings agreed
+at every shared time across five schedules. The default 35 ms trace
+was byte-identical to the previous run.
+
+A tighter bound against fixed box faces resolved four uncertain
+checks in the 200 Hz run. Measuring the quaternion chord kept a
+16 nanoradian turn from looking stationary. The five standard robots
+kept all their findings and time ranges with zero unresolved checks
+over 598 pairs per run, including 87 exclusions.
+
+All 106 focused tests, four worker checks and both production Chromium
+touch runs passed. The 30 Hz browser preview matched the CLI. The
+production build preserved all 957 SDK assets and 22 projects. A
+separate test of 5,292 known arm crossings found all the overlaps.
+All 3,408 reported time ranges contained the calculated crossing.
+The other 1,884 cases retained an explicit warning about the onset.
+
 ### Robot Lab contact times in the integrated editor (P51)
 
 The crane's two front feet crossed the 0.2 mm floor allowance in one
