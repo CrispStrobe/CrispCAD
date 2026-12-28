@@ -27,6 +27,23 @@ async function expectVisibleLines(canvas: Locator, mode: 'dark' | 'light') {
  }, mode)).toEqual({neutral: true, selected: true});
 }
 
+// Unpressed icons inherit a transparent background. Check the paint behind them too.
+async function expectContrast(control:Locator, minimum:number) {
+ await expect(control).toBeVisible();
+ const ratio=await control.evaluate(element=>{
+  const luminance=(rgb:string)=>{
+   const [r,g,b]=rgb.match(/[\d.]+/g)!.slice(0,3).map(x=>Number(x)/255)
+    .map(x=>x<=.04045?x/12.92:((x+.055)/1.055)**2.4);
+   return .2126*r+.7152*g+.0722*b;
+  };
+  let background=element;
+  while(background.parentElement&&getComputedStyle(background).backgroundColor==='rgba(0, 0, 0, 0)')background=background.parentElement;
+  const fg=luminance(getComputedStyle(element).color),bg=luminance(getComputedStyle(background).backgroundColor);
+  return (Math.max(fg,bg)+.05)/(Math.min(fg,bg)+.05);
+ });
+ expect(ratio).toBeGreaterThanOrEqual(minimum);
+}
+
 test('bodies are hidden, shown alone and drawn see-through, and a saved view brings it all back',async({page,hasTouch},info)=>{
  test.setTimeout(150_000);
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click(),ready=()=>expect(page.locator('#cad-root')).toHaveAttribute('data-state','ready');
@@ -68,6 +85,13 @@ test('bodies are hidden, shown alone and drawn see-through, and a saved view bri
  await press(panel.getByRole('button',{name:'Lines only',exact:true}));
  await expectVisibleLines(canvas, 'dark');
  await reveal(page,row('Right'),'Objects');await press(row('Right'));
+ const checkControls=async()=>{
+  await expectContrast(page.locator('.status-next-step'),4.5);
+  await expectContrast(page.getByRole('button',{name:'Home',exact:true}),3);
+  await expectContrast(panel.getByRole('button',{name:'See-through',exact:true}),3);
+  await expectContrast(panel.getByRole('button',{name:'Lines only',exact:true}),3);
+ };
+ await checkControls();
  await expectVisibleLines(canvas, 'dark');
  await page.screenshot({path:info.outputPath('Lines only.png')});
  await press(page.getByLabel('Application menu',{exact:true}));
@@ -76,6 +100,7 @@ test('bodies are hidden, shown alone and drawn see-through, and a saved view bri
  await settings.getByLabel('Color mode',{exact:true}).selectOption('light');
  await press(settings.getByRole('button',{name:'Close',exact:true}));
  await expect(canvas).toHaveAttribute('data-background-colour','#e7eef7');
+ await checkControls();
  await expectVisibleLines(canvas, 'light');
  await page.screenshot({path:info.outputPath('Lines only (light).png')});
  await press(workplane);

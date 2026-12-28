@@ -80,15 +80,25 @@ test('reviews defect locations and keeps only one of two patches without changin
  await press(page.locator('.mesh-bar').getByRole('button',{name:'Repair mesh'}));
  const panel=page.locator('.repair-panel'),apply=panel.getByRole('button',{name:'Apply',exact:true});
  await expect(panel).toHaveAttribute('data-phase','preview');
- await expect(panel.locator('.repair-print')).toContainText('Thinnest sample');
+ await expect(panel.getByText(/^Thinnest sample .* mm across \d+ rays\.$/)).toBeVisible();
+ const canvas=page.getByTestId('cad-canvas');
+ const camera=()=>canvas.evaluate(({dataset:d})=>({
+  projection:d.projection,
+  position:JSON.parse(d.cameraPosition!).map((x:number)=>x.toFixed(5)),
+  target:JSON.parse(d.cameraTarget!).map((x:number)=>x.toFixed(5)),
+  zoom:Number(d.cameraZoom).toFixed(5),
+ }));
+ const before=await camera();
  const heat=panel.locator('[data-side=repaired]'),back=panel.getByRole('button',{name:'Return to view',exact:true});
  await expect(heat).toContainText('5 mm');
  await press(heat);
  await expect(heat).toHaveAttribute('aria-pressed','true');
  await expect(back).toBeVisible();
+ await expect.poll(camera).not.toEqual(before);
  await shot(page,'repair-deviation');
  await press(back);
  await expect(heat).toHaveAttribute('aria-pressed','false');
+ await expect.poll(camera).toEqual(before);
  await press(panel.locator('[data-mark=openEdges]'));
  await expect(panel).toContainText('Location 1 of 8');
  await press(panel.getByRole('button',{name:'Previous',exact:true}));
@@ -98,6 +108,7 @@ test('reviews defect locations and keeps only one of two patches without changin
  await expect(panel.getByRole('button',{name:'Original',exact:true})).toHaveAttribute('aria-pressed','true');
  await expect(page.locator('canvas[data-tool-preview=true]')).toHaveCount(1);
  await press(panel.getByRole('button',{name:'Preview',exact:true}));
+ await expect.poll(camera).toEqual(before);
  const mode=panel.getByLabel('Repair mode');
  await mode.selectOption('conservative');await expect(panel).toHaveAttribute('data-phase','nothing');
  await expect(apply).toBeDisabled();
