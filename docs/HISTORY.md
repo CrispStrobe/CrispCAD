@@ -18,6 +18,39 @@ Newest first.
 - **Commands, editor & i18n:** Added `face-sketch extrude up-to <face> … [--offset <mm>]`, `face-sketch cut up-to <face> … [--offset <mm>]`, and `face-sketch edit <feature> --up-to <face> [--offset <mm>]` (resolving direction words like `bottom` to stable face names), updated `faceSketchTool` with `End at face` and `Offset from face (mm)` controls alongside the existing `"Through the whole body"` checkbox, added all German translations (`npm run check:i18n` green), and added a v114 round-trip case in `scripts/verify-brickwright.mjs`.
 - **Tests:** `tests/up-to-face.test.ts` (5/5 dual-kernel tests covering pocket-with-floor-offset + height tracking + edit transitions, same-body stepped extrude flush & offset, cross-body target tracking across moves/resizes, angled/sloped miter cap, and v114 gating/refusals), `tests/face-sketch.test.ts` (10/10), `tests/face-path.test.ts` (5/5), `tests/replace-face.test.ts` (10/10), `tests/exact-features.test.ts` (12/12), `tests/tool-session.test.ts` (6/6), `tests/mcp-face-sketch.test.ts` (3/3), and Playwright `tests/browser/face-sketch.spec.ts` (10/10 on `chromium` + `ipad`).
 
+### Requalify CrispWright after the Controller and service-worker updates (P51)
+
+The CAD SDK and Robot Lab drafts were tested together with CrispWright
+`main` at `33d5df9269`. The merged tree was `d6dcf2a146`. The CPU build
+used the previous locked install, the 47 changed files and the two
+updated supplier packages. The tree and supplier fingerprints matched.
+
+All 56 focused tests passed. The wired 386DX verifier passed, and the pin
+checker detected all 19 mutations. The full service-worker check made
+every deliberate regression fail, including a stale chunk in the HTTP
+cache. Boot checks passed. The app retained all 957 SDK assets and 22
+robot projects.
+
+Desktop and emulated iPad passed the seven CAD variants and the LEGO
+hoist and motion touch tests. With the exported production build,
+Quasar, Titan and Cyclone ran their programs and passed Stop and Reset.
+The CAD-disabled build ignored a saved opt-in. The first attempt to
+launch the three programs passed environment assignments to `timeout`
+as an executable. The rerun used `env` and the same verified build.
+
+The next candidate included the CrispBASIC update on `7bd15e7812`
+and produced tree `50482fc3a2`. Its packaging checks verified 30 C99
+compiler files and 341 interpreter assets. The same 56 tests, 19 pin
+mutations, service-worker scenarios, boot checks, seven CAD browser
+variants and two LEGO touch tests passed. The verification server
+ran the three programs and the CAD-disabled browser check against
+that candidate's own exported files. Both builds reported webpack
+asset and entrypoint size warnings.
+
+Up to `8d85433ea0`, the only later change was the Alarm Sounder lane
+note. The two CrispWright PRs remain drafts while production deployments
+on `main` are pending.
+
 ### Publish the standalone web editor with document 113 (P51)
 
 The [web app](https://crispstrobe.github.io/CrispCAD/) serves CrispCAD
