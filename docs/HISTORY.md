@@ -11,6 +11,40 @@ Newest first.
 
 ## 2026-12-29
 
+### CrispWright document 114 integration (P51)
+
+The CAD SDK draft pinned CrispCAD `cd826f7e` with 957 verified assets.
+The Robot Lab draft uses that SDK. The real SB3 writer and loader
+preserved all 74 document versions from 41 to 114. All four shared
+interaction source files and the Jolt pin matched. The 22 programmed
+robots reproduced byte for byte from the factories and from their
+embedded documents. The DWG worker reproduced the 6,448-byte reference
+drawing exactly.
+
+The SDK passed 29 focused tests. The host regression used the embedded
+CAD terminal to make a cut ending 2 mm above the bottom face. On desktop
+and emulated iPad the saved document was v114, the part measured
+22,200 mm³ and host Undo restored the saved block and 24,000 mm³.
+
+The SDK draft is `9b18ba41f8` and the Robot Lab draft is `c2ea21d7eb`.
+
+The full production build on CrispWright `ce3726efcd` (tree
+`7eeb561db2`) passed 57 focused tests, all 19 pin mutations, the
+boot and service-worker checks, seven CAD browser variants and both
+LEGO touch checks. Quasar, Titan and Cyclone passed their programs and
+Stop and Reset. The CAD-disabled build ignored a saved opt-in.
+Kaggle built the SDK. Colab qualified the app after Kaggle rate-limited
+the production build launch. Webpack reported asset and entrypoint
+size warnings.
+
+The follow-up on CrispWright `592a304499` (tree
+`95a072bda0`) verified the new Board pin and
+passed the wired 386DX verifier. The built app preserved all assets.
+Robots-to-CAD with the v114 cut passed in desktop and emulated iPad
+Chromium. All three programs and the CAD-disabled browser check passed
+again. The later `513b5a5578` commit adds a lane claim.
+Both PRs remain drafts while CrispWright production qualification is queued.
+
 ### Up-to-face extrusion and cut end condition (v114, P52)
 
 - **Document model & recompute (`UP_TO_FACE_DOCUMENT_VERSION = 114`):** `FaceSketchSettings` and `exact-feature` nodes now support `upTo?: ExactFaceChoice` with a signed offset in `size` (mm; `0` = flush, negative stops short of the target face, positive extends past it), gated to document version 114 and validated against invalid combinations (`through` + `upTo`, `projected` + `upTo`, `mark` + `upTo`). `upToFaceBody` and `exactFeatureKey` track both same-body and cross-body flat target faces (hashing the target body's follow key and relative transform) so resizing, moving, or rotating the target body marks the feature stale and recomputes cleanly; `kept-solids.ts` bypasses the single-body cache when `upTo` references another body.
