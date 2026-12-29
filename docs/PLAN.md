@@ -11,8 +11,8 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `bc774ba5`; released kernel `@crispcad/exact-kernel` **0.1.25** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **117** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of versions 110–117. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **118** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of versions 110–118. |
 
 ## Rules for every task
 
@@ -64,7 +64,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 - *CrispWright* — follow the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09) for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) and the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058). Check the browser results against the merge candidates and rerun affected checks after integration changes. The hosted CAD browser jobs require the `ci:browser` label. Update the table above when the SDK reaches CrispWright `main`.
 
 **P52. Parity: next gaps (S to M each, independent).** Scoped from auditing CrispCAD (v113–114) against Onshape, SketchUp and CrispWright (2026-12-28):
-- *Revolve about a construction line & face-sketch revolve (Onshape, S):* pick a construction line inside a sketch as the revolve axis instead of only a numeric `axisOffset`, and allow revolving a closed sketch drawn on a flat face. **Done when** both kernels agree with unit + `ipad` tests.
 - *Reusable mate connectors & live mate scrubber (Onshape/CrispWright, M):* named local mate frames anchored to faces/edges/holes (with offset & rotation) plus a direct slider in the Assemblies panel to scrub revolute/slider mates across their `[min, max]` limits without starting full physics. **Done when** mates survive face edits and scrubber previews clearances on `chromium` + `ipad`.
 - *Drawing detail views & center marks (Onshape, S):* magnified circular detail callouts plus automatic hole center marks and bolt-circle centerlines on exact 2D drawing sheets (PDF/SVG/DXF/DWG). **Done when** exact drawing tests and exports cover both.
 - *3D tape-measure construction guides (SketchUp, S):* toggleable 3D offset guide lines/points snapped from edges and faces for layout without adding dummy bodies (view/sketch aid). **Done when** snap + toggle + `ipad` tests pass.

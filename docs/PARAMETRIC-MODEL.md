@@ -802,6 +802,14 @@ committing. The mesh kernel uses the verified tessellation of the exact
 result. Normal exact-feature recompute rebuilds the boundary when the
 source changes, and Undo restores the previous document version.
 
+**Version 118 adds construction-line revolve axes and flat face-sketch revolutions.**
+A `revolution` node may reference a construction line curve inside a drawn sketch
+via `axisCurve` (mutually exclusive with `axisOffset`) on a principal plane, datum
+plane, or flat face, and may revolve any closed sketch drawn on a flat face
+(`SketchFacePlane` without `at`, attaching a cached `plane.frame`). Legacy
+revolutions with numeric `axisOffset` on principal or datum planes remain below
+version 118.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

@@ -11,6 +11,37 @@ Newest first.
 
 ## 2026-12-29
 
+### Construction-line revolve axes and face-sketch revolutions (v118, P52)
+
+Revolutions can now turn around any construction line inside a drawn sketch
+(`axisCurve`, vertical, horizontal, or angled, on principal planes, datum
+planes, or flat faces) and can revolve a closed sketch drawn on a flat face of
+a body. `evaluateRevolution` validates the one-side rule against the chosen
+construction line and derives an orthonormal 3D `revolveFrame` shared by both
+the Manifold display evaluator (`packages/geometry`) and the exact B-rep
+lowering (`packages/exact`), keeping both kernels aligned while preserving
+legacy v12 `axisOffset` revolutions unchanged. Face-attached sketches track
+host body rigid moves and rotations immediately via `worldFaceFrame` and
+refresh via `recomputeExactFeatures` after host shape edits; single Undo
+reverts both the revolution and cached `plane.frame`.
+
+The `Revolve` in-view tool lists valid construction lines in a `Revolve axis`
+dropdown alongside the profile-edge fallback, renders live axis-aware previews
+and drag handles, and opens directly from a `Revolve sketch` action on closed
+flat face sketches in the Sketches list. The CLI extends `revolve` to
+`revolve <sketch> [angle] [axis <offset>|line [<curveId>]]` with asynchronous
+face-frame resolution.
+
+Verified locally on the rebased v118 tree: production build (`npm run build`),
+German translations (`npm run check:i18n`: 8,684 messages, 9,785 references),
+`node --check scripts/verify-brickwright.mjs` (v118 round-trip fixture added),
+51/51 focused Vitest checks across 7 suites (`revolve-axis-face`, `revolution`,
+`offset-pull`, `face-path`, `face-sketch`, `edit-commands`, `model-source`),
+and 4/4 Playwright E2E checks (`tests/browser/revolve-axis-face.spec.ts`) on
+both `chromium` and emulated `ipad`.
+
+Implementation commit `c2365a9`.
+
 ### Offset and pull a flat face (v117, P52)
 
 The in-view tool and the `offset-pull` command retain one named flat
