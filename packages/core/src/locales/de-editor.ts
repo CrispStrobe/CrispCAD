@@ -2063,4 +2063,7 @@ export const messages: Record<string,string> = {
   "Give a regular polygon as <sides>x<across-flats>.": "Gib ein regelmäßiges Vieleck als <Seiten>x<Schlüsselweite> an.",
   "A polygon needs an across-flats size of at least 0.02 mm.": "Ein Vieleck braucht eine Schlüsselweite von mindestens 0,02 mm.",
   "An outline gives its points on the face; --at and --angle are for --rect, --slot and --polygon.": "Eine Kontur gibt ihre Punkte auf der Fläche an; --at und --angle gelten für --rect, --slot und --polygon.",
+  "Slot length must be at least its width": "Die Langlochlänge muss mindestens so groß wie die Breite sein",
+  "Corner radius exceeds half the smallest side": "Der Eckradius überschreitet die Hälfte der kleinsten Seite",
+  "CAD Script slot2d, roundedRectangle2d and regularPolygon2d require document version 121": "CAD Script slot2d, roundedRectangle2d und regularPolygon2d erfordern Dokumentversion 121",
 };

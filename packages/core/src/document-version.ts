@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=120;
+export const LATEST_DOCUMENT_VERSION=121;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -85,3 +85,5 @@ export const MATE_CONNECTOR_DOCUMENT_VERSION=119 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;
 /** Document version that adds detail views and hole center marks on exact drawing sheets. */
 export const DRAWING_DETAIL_DOCUMENT_VERSION=120 as const;
+/** Document version that adds CAD Script slot2d, roundedRectangle2d and regularPolygon2d 2D profile primitives. */
+export const CAD_SCRIPT_2D_SHAPES_DOCUMENT_VERSION=121 as const;

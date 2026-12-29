@@ -206,6 +206,17 @@ print cleanly without supports (use `43` for strict margin below 45°). Starting
 in document version 112, `let` statements may also bind reusable 2D profiles
 (e.g. `let bore = teardrop2d(7.4, 43);`) and reference them inside `extrudeProfile`,
 `revolve`, `sweep`, `coil`, and 2D profile combinators (`union2d`, `move2d`, `offset2d`, …).
+Starting in document version 121, three mechanical 2D profile primitives are also
+built in: `slot2d(length, width[, segments])` creates a centered stadium/obround
+slot along X with semicircular end caps (`length >= width`),
+`roundedRectangle2d(width, depth, radius[, segments])` creates a centered
+rectangle with quarter-circle corner arcs (`0 <= radius <= min(width, depth)/2`),
+and `regularPolygon2d(sides, acrossFlats[, acrossCorners])` creates a centered
+regular 3–64-sided polygon sized across flats by default (flat top and bottom
+edges, e.g. hex nut pockets) or across corners when `acrossCorners` is `1`.
+Both `slot2d` and `roundedRectangle2d` attach exact arc metadata (`ProfileArcs`),
+so exact B-rep builds, STEP exports, and exact 2D technical drawings preserve
+true cylindrical faces and circular arcs rather than polygon facets.
 See [converter coverage](CODE-CONVERTERS.md#profile-engine-and-measured-coverage--2026-11-14)
 for tessellation differences, resource limits and export gaps.
 

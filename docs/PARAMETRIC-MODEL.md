@@ -827,6 +827,15 @@ world axes (XY, XZ or YZ), the radius is in model millimetres, and magnification
 times the sheet scale. The detail uses the section's corner and requires an exact sheet with
 the section off. The crop and center marks are regenerated from each evaluation.
 
+**Version 121 adds CAD Script 2D shape primitives (`slot2d`, `roundedRectangle2d`, `regularPolygon2d`).**
+A `code` node whose script calls `slot2d(length, width[, segments])`,
+`roundedRectangle2d(width, depth, radius[, segments])`, or
+`regularPolygon2d(sides, acrossFlats[, acrossCorners])` requires document version
+121 (`CAD_SCRIPT_2D_SHAPES_DOCUMENT_VERSION`) and is refused at version 120 or
+below. `slot2d` and `roundedRectangle2d` emit exact circular-arc contour metadata
+(`ProfileArcs`) so exact B-rep extrusions, STEP exports, and exact 2D technical
+drawings keep true cylindrical faces and circular arcs.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

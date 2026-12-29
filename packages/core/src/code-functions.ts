@@ -25,7 +25,7 @@ export const cadScriptFunctions:readonly CadScriptFunction[]=Object.freeze([
   choose:'condition, a, b',forRange:'i, start, end, step, shape',forValues:'i, [values], shape',assertShape:'condition, shape',assertCode:'condition, "message", shape',empty:'',
  }),
  ...list('profile',{
-  circle2d:'radius[, segments]',rectangle2d:'width, depth[, center]',teardrop2d:'radius[, overhangDeg, segments]',polygon2d:'[[x, y], …][, [paths]]',polygonGenerated2d:'points[, [paths]]',path2d:'[[x, y], arc([via], [to]), …][, segments]',
+  circle2d:'radius[, segments]',rectangle2d:'width, depth[, center]',roundedRectangle2d:'width, depth, radius[, segments]',slot2d:'length, width[, segments]',regularPolygon2d:'sides, acrossFlats[, acrossCorners]',teardrop2d:'radius[, overhangDeg, segments]',polygon2d:'[[x, y], …][, [paths]]',polygonGenerated2d:'points[, [paths]]',path2d:'[[x, y], arc([via], [to]), …][, segments]',
   text2d:'"text", size[, "sans", "left", "baseline", spacing, curveSteps]',spurGear2d:'module, teeth[, pressureAngle, backlash]',internalSpurGear2d:'module, teeth[, pressureAngle, backlash]',
   union2d:'a, b, …',subtract2d:'base, cut, …',intersect2d:'a, b, …',hull2d:'a, …',minkowski2d:'a, b, …',
   move2d:'x, y, profile',rotate2d:'angle, profile',scale2d:'x, y, profile',affine2d:'a, b, tx, c, d, ty, profile',resize2d:'width, depth, autoX, autoY, profile',offset2d:'distance, round, segments, profile',

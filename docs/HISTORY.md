@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-29
 
+### CAD Script 2D shape primitives (`slot2d`, `roundedRectangle2d`, `regularPolygon2d`) (v121)
+
+- **Native 2D mechanical profiles (`packages/core/src/code-profiles.ts`, `code-functions.ts`):**
+  Added `slot2d(length, width[, segments])` (centered obround/stadium slot along X),
+  `roundedRectangle2d(width, depth, radius[, segments])` (centered rounded rectangle
+  with exact quarter-circle corners and clean degeneracies to rectangle, stadium, or
+  circle), and `regularPolygon2d(sides, acrossFlats[, acrossCorners])` (centered 3–64-gon
+  sized across flats by default for hex nut traps, or across corners when `acrossCorners = 1`).
+  `slot2d` and `roundedRectangle2d` attach `ProfileArcs` so exact B-rep extrusions,
+  STEP exports, and exact 2D technical drawings retain true cylindrical faces and circular
+  arcs with zero kernel changes.
+- **Empty profile collapse (`packages/core/src/code.ts`):** Collapsed `extrudeProfile`
+  and `revolve` on empty 2D profiles (e.g. zero-size `slot2d`, `circle2d`, `rectangle2d`)
+  to `{kind: 'empty'}` after argument validation, matching `sweep` and `coil` so
+  downstream CSG unions stay manifold.
+- **Document version 121 gating (`CAD_SCRIPT_2D_SHAPES_DOCUMENT_VERSION`):** Added
+  version 121 upgrade in `code-revision.ts`, refusal at version 120 or below in
+  `document.ts`, German translations (`npm run check:i18n`: 8,853 messages, 9,982
+  references), a v121 round-trip case in `scripts/verify-brickwright.mjs`, and unit/exact
+  B-rep/drawing-arc coverage in `tests/code-2d-shapes.test.ts`.
+
+Verified locally: `npm run build`, `npm run check:i18n`, `node --check scripts/verify-brickwright.mjs`,
+and 37/37 Vitest across `tests/code-2d-shapes.test.ts`, `tests/code-functions.test.ts`,
+`tests/profile-engine.test.ts`, and `tests/code.test.ts`.
+
 ### v110–v120 regression sweep, detail-view centerlines, and P53 face-sketch / clash CLI
 
 - **v110–v120 regression sweep & menu fix:** Ran all 48 Vitest suites added or

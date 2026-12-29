@@ -8,7 +8,7 @@ import type {ProfileArcs} from './code-path.js';
 import {SpurGearProfileError} from './gears/spurGear.js';
 import {SPUR_GEAR_MAX_TEETH,internalSpurGearPolygon,spurGearPolygon} from './gears/profile.js';
 export type CodeProfile={kind:'resize';size:[number,number];auto:[boolean,boolean];profile:CodeProfile}|{kind:'affine';matrix:number[];profile:CodeProfile}|{kind:'offset';distance:number;round:boolean;segments:number;profile:CodeProfile}|{kind:'text';text:string;size:number;font:'sans'|'serif'|'mono';halign:'left'|'center'|'right';valign:'baseline'|'top'|'center'|'bottom';spacing:number;curveSteps:number}|{kind:'empty'}|{kind:'polygon';contours:[number,number][][];/** Present on `path2d`: the outline with its arcs, which the one contour draws. */arcs?:ProfileArcs}|{kind:'circle';radius:number;segments:number}|{kind:'rectangle';size:[number,number];center:boolean}|{kind:'union'|'subtract'|'intersect'|'hull'|'minkowski';profiles:CodeProfile[]}|{kind:'move'|'scale';vector:[number,number];profile:CodeProfile}|{kind:'rotate';angle:number;profile:CodeProfile};
-export const PROFILE_FUNCTIONS:ReadonlySet<string>=new Set(['text2d','assert2d','choose2d','forRange2d','forValues2d','affine2d','resize2d','offset2d','polygonGenerated2d','polygon2d','path2d','spurGear2d','internalSpurGear2d','circle2d','rectangle2d','teardrop2d','union2d','subtract2d','intersect2d','hull2d','minkowski2d','move2d','scale2d','rotate2d']);
+export const PROFILE_FUNCTIONS:ReadonlySet<string>=new Set(['text2d','assert2d','choose2d','forRange2d','forValues2d','affine2d','resize2d','offset2d','polygonGenerated2d','polygon2d','path2d','spurGear2d','internalSpurGear2d','circle2d','rectangle2d','teardrop2d','slot2d','roundedRectangle2d','regularPolygon2d','union2d','subtract2d','intersect2d','hull2d','minkowski2d','move2d','scale2d','rotate2d']);
 interface Scalar{text:string;at:number}
 export interface ProfileAst{name:string;ref?:string;at:number;scalars:Scalar[];texts?:string[];textParts?:(string|Scalar)[];scadFormat?:boolean;message?:CodeTextAst;variable?:string;points?:Scalar[][];/** `path2d`: whether each entry of `points` is an arc (its via point, then its end). */arcs?:boolean[];paths?:Scalar[][];sequence?:PointSequenceAst;profiles:ProfileAst[]}
 type PointSequenceAst={name:string;at:number;variable?:string;scalars:Scalar[];parts:PointSequenceAst[]};
@@ -47,8 +47,8 @@ export function parseCodeProfile(p:Parser,depth=0):ProfileAst{
   }
   p.expect(']');if(p.peek()===','){p.expect(',');a.scalars.push(p.scalar([')']));}
  }
- else if(a.name==='spurGear2d'||a.name==='internalSpurGear2d'){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>4)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
- else if(['circle2d','rectangle2d','teardrop2d'].includes(a.name)){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>3)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
+ else if(a.name==='spurGear2d'||a.name==='internalSpurGear2d'||a.name==='roundedRectangle2d'){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>4)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
+ else if(['circle2d','rectangle2d','teardrop2d','slot2d','regularPolygon2d'].includes(a.name)){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>3)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['union2d','subtract2d','intersect2d','hull2d','minkowski2d'].includes(a.name)){while(p.peek()!==')'){a.profiles.push(parseCodeProfile(p,depth+1));if(a.profiles.length>64)p.limited(t('At most 64 profile operands'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['move2d','scale2d','rotate2d'].includes(a.name)){const count=a.name==='rotate2d'?1:2;for(let i=0;i<count;i++){a.scalars.push(p.scalar([',']));p.expect(',');}a.profiles.push(parseCodeProfile(p,depth+1));}
  else p.fail(t`Unknown profile function “${a.name}”`,a.at);
@@ -90,6 +90,39 @@ export function resolveCodeProfile(a:ProfileAst,number:(s:Scalar,unit:'mm'|'deg'
   const pts:[number,number][]=[];
   for(let i=0;i<=arcSteps;i++){const angle=start+(end-start)*i/arcSteps;pts.push([radius*Math.cos(angle),radius*Math.sin(angle)]);}
   pts.push([0,radius/Math.sin(phi)]);checked([pts]);return {kind:'polygon',contours:[pts]};
+ }
+ if(a.name==='slot2d'){
+  arity(2,3);const length=n(0,'mm',0),width=n(1,'mm',0),segments=a.scalars[2]?n(2,'scalar',8,2048,true):DEFAULT_PATH_SEGMENTS;
+  if(!length||!width)return {kind:'empty'};
+  if(length<width-1e-9)fail(t('Slot length must be at least its width'),a.at);
+  const r=width/2,half=(length-width)/2;
+  if(half<=1e-9)return {kind:'circle',radius:r,segments};
+  const arcs:ProfileArcs={points:[[-half,-r],[half,-r],[half,r],[-half,r]],bulges:[0,1,0,1],segments};
+  const contours=[pathContour(arcs)];checked(contours);return {kind:'polygon',contours,arcs};
+ }
+ if(a.name==='roundedRectangle2d'){
+  arity(3,4);const width=n(0,'mm',0),depth=n(1,'mm',0),radius=n(2,'mm',0),segments=a.scalars[3]?n(3,'scalar',8,2048,true):DEFAULT_PATH_SEGMENTS;
+  if(!width||!depth)return {kind:'empty'};
+  const hw=width/2,hd=depth/2,maxR=Math.min(hw,hd);
+  if(radius>maxR+1e-9)fail(t('Corner radius exceeds half the smallest side'),a.at);
+  const r=Math.min(radius,maxR);
+  if(r<=1e-9)return {kind:'rectangle',size:[width,depth],center:true};
+  const iw=hw-r,id=hd-r;
+  if(iw<=1e-9&&id<=1e-9)return {kind:'circle',radius:r,segments};
+  const q=Math.SQRT2-1;
+  const arcs:ProfileArcs=id<=1e-9
+   ?{points:[[-iw,-r],[iw,-r],[iw,r],[-iw,r]],bulges:[0,1,0,1],segments}
+   :iw<=1e-9
+    ?{points:[[r,-id],[r,id],[-r,id],[-r,-id]],bulges:[0,1,0,1],segments}
+    :{points:[[-iw,-hd],[iw,-hd],[hw,-id],[hw,id],[iw,hd],[-iw,hd],[-hw,id],[-hw,-id]],bulges:[0,q,0,q,0,q,0,q],segments};
+  const contours=[pathContour(arcs)];checked(contours);return {kind:'polygon',contours,arcs};
+ }
+ if(a.name==='regularPolygon2d'){
+  arity(2,3);const sides=n(0,'scalar',3,64,true),size=n(1,'mm',0),acrossCorners=a.scalars[2]?n(2,'scalar',0,1,false,true)!==0:false;
+  if(!size)return {kind:'empty'};
+  const R=acrossCorners?size/2:(size/2)/Math.cos(Math.PI/sides),start=-Math.PI/2+Math.PI/sides;
+  const pts:[number,number][]=Array.from({length:sides},(_,i)=>{const ang=start+i*2*Math.PI/sides;return [R*Math.cos(ang),R*Math.sin(ang)];});
+  checked([pts]);return {kind:'polygon',contours:[pts]};
  }
  if(a.name==='polygon2d'){
   const points=a.points!.map(p=>{if(p.length!==2)fail(t('Profile points need two coordinates'),a.at);return p.map(s=>number(s,'mm',-100000,100000)) as [number,number];});
