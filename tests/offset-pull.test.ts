@@ -72,6 +72,16 @@ it('keeps a round through hole open when pulling a circular face',async()=>{
  expect(measure(session,goal,6,.02).max[2]).toBeCloseTo(8,4);
 });
 
+it('offsets a face with both straight segments and circular corners',async()=>{
+ const session=start(),runner=createCommandRunner(session,{exact:host});
+ session.addCode({version:1,language:'brickwright-cad-script',
+  source:'return extrudeProfile(10, offset2d(2, true, 48, rectangle2d(40, 30, true)));',parameters:{}},'Rounded plate');
+ const before=exact.measure(session.state.document,session.state.document.roots).bodies[0].volume;
+ expect((await runner.runAsync('offset-pull 2 "Rounded plate" --face top --offset -1')).edited).toBe(true);
+ const insetArea=40*30+2*(40+30)+Math.PI;
+ measure(session,before+2*insetArea,5,.02);
+});
+
 it('resolves formulas and refuses a collapsed offset without editing the model',async()=>{
  const session=start(),runner=createCommandRunner(session,{exact:host});
  session.add({kind:'box',size:[40,30,10]},{name:'Plate'});

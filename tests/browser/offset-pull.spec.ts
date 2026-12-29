@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {expect,test} from '@playwright/test';
 import {addBlock,modelling,openModel,ready} from './modelling-helpers.js';
+import {reveal} from './panels.js';
 
 test('offset and pull makes a retained recess with one Undo step',async({page},info)=>{
  test.setTimeout(240_000);
@@ -38,8 +39,9 @@ test('offset and pull makes a retained recess with one Undo step',async({page},i
  expect(await volume()).toBeCloseTo(initial-area*4,3);
 
  // Reopen the retained step and turn the same boundary into a boss.
- await m.run('select "Offset and pull on Block"',/Select 1 object/);
- await m.press(page.getByRole('button',{name:'Change offset and pull',exact:true}));
+ const edit=page.getByRole('button',{name:'Change offset and pull',exact:true});
+ await reveal(page,edit,'Properties');
+ await m.press(edit);
  await expect(offset).toHaveValue('-3');
  await expect(distance).toHaveValue('-4');
  await distance.fill('2');await distance.press('Enter');

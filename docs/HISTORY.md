@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-29
 
+### Offset and pull a flat face (v117, P52)
+
+The in-view tool and the `offset-pull` command retain one named flat
+face, its signed boundary offset and its signed pull distance. The
+outside loop moves, and the hole profiles stay in place. The exact
+kernel recovers straight and circular edges from the current source
+before rebuilding the feature. Both dimensions can use formulas.
+
+A 40 × 30 × 10 mm plate with a 3 mm inset and a 4 mm recess measured
+8,736 mm³. Widening the same face by 2 mm and pulling it 3 mm outward
+measured 16,488 mm³ and matched a separate Manifold CAD Script model.
+The additional checks covered a circular bore, mixed straight and
+rounded boundaries, a resized source and rejection of a collapsed
+offset before commit.
+
+All 26 focused checks and all four desktop and emulated iPad Chromium
+cases passed. The CLI saved the v117 recess, and the real CrispWright
+SB3 writer and loader preserved the 77 version fixtures from 41 to 117.
+The first package build caught the new operation missing from the
+deletion-impact table. The corrected build includes it. The initial browser
+spec also waited for a redundant selection command. The rerun edited the
+already-selected feature through Properties.
+
+Implementation commit `9856eede`.
+
 ### Body patterns at sketch points (v116, P52)
 
 Choose 2 to 64 points of a drawn sketch. The pattern puts the seed body’s
