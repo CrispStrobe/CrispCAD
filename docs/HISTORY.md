@@ -34,7 +34,14 @@ deletion-impact table. The corrected build includes it. The initial browser
 spec also waited for a redundant selection command. The rerun edited the
 already-selected feature through Properties.
 
-Implementation commit `9856eede`.
+The rebase incorporated the parameter cache fix for patterns, mirrors,
+splits and ribs. A warm-cache check found the same stale-mesh problem
+with exact-feature formulas. Now changing a formula invalidates that
+cache entry, so the exact mesh is marked out of date until recompute.
+The combined source passed 32 focused checks, the CLI smoke test and
+all 77 SB3 fixtures.
+
+Implementation commit `50e7387a`. Exact formula cache fix `853a325c`.
 
 ### Body patterns at sketch points (v116, P52)
 
