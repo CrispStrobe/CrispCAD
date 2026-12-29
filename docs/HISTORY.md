@@ -11,6 +11,41 @@ Newest first.
 
 ## 2026-12-29
 
+### CrispWright document 113 integration (P51)
+
+[CrispWright draft #3057](https://github.com/CrispStrobe/crispwright/pull/3057)
+pinned CrispCAD `6ffc8892` in `3cc627972c`.
+[Robot Lab draft #3058](https://github.com/CrispStrobe/crispwright/pull/3058)
+picked it up in `d23e463ea5`. The real SB3 writer and loader preserved
+all 73 document versions from 41 to 113 and the existing LEGO model.
+The Jolt pin and all four interaction files matched. All 22 robot archives
+and their manifest matched both the current factories and a separate
+repackaging of the embedded documents.
+
+The browser fixture still pointed at `f3776939` after the previous SDK
+update. The sync instructions now include the fixture commit on every pin
+and both test files. All 13 tests passed. The new DWG worker reproduced
+the 6,448-byte reference drawing exactly. In Chromium, the packaged
+simulation worker moved the Quasar ejector 80 mm, held the Titan jaws
+16 mm apart and turned the Cyclone paddle 49.39° in 250 ms.
+
+The combined tree `78cb4bf144` included CrispWright `main` at
+`8e06b63f07`. The app preserved all 957 assets and 22 projects. The boot
+check passed and the pin checker caught all 19 mutations, restoring nine
+files exactly. Both builds reported asset and entrypoint size warnings.
+
+Chromium initially failed to create WebGL on the build worker. On the
+verification server the GPU process could not read its GLES library.
+Running the shared browser with `--in-process-gpu` worked without changing
+permissions. All seven CAD variants passed. On desktop and emulated iPad,
+the host exported a box from the build plate preview, read back a single
+3MF build item with triangles, and preserved the saved design and Undo.
+The LEGO hoist and motion touch checks passed.
+Quasar, Titan and Cyclone ran from their original widget defaults
+through the circuit and CAD joints, including Stop and Reset. The
+CAD-disabled build omitted the SDK and ignored a saved opt-in.
+The only later change through `245bab7fc9` was a coordination note.
+
 ### Robot Lab replay sampling and the integrated editor (P51)
 
 [CrispWright draft #3058](https://github.com/CrispStrobe/crispwright/pull/3058)

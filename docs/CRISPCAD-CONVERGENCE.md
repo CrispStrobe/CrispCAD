@@ -2246,23 +2246,32 @@ is running on `main`. In a BrickWright worktree, link dependencies with
 #1877 and the syncs before it (BrickWright's `docs/CAD-EDITOR-INTEGRATION.md` records each):
 in CrispCAD, `npm run build:brickwright-sdk`; in BrickWright,
 `node scripts/sync-cad-sdk.mjs <CrispCAD checkout>` (updates `overlay/scratch-gui/static/cad-sdk`,
-its `manifest.json` and the approved hashes in `scripts/lib/cad-sdk-fetch-pins.mjs`; on a merge
-conflict in those, rerun the sync rather than merging by hand). The sync script does **not**
-update `cad-sdk-fetch-pins.mjs`: set the manifest hash, commit and the three carriers' names and
-hashes there by hand. Before building, run `npm run integrate`: the GUI build reads
+including `manifest.json`). Set the manifest hash, commit and the three carriers' names and hashes in
+`scripts/lib/cad-sdk-fetch-pins.mjs` after reviewing the changes. Update `cadSdk.commit` in
+`test/fixtures/cad/browser/provenance.json` on **every** pin, including pins with the same DWG
+worker. See the DWG procedure below when the worker changes. Rerun the sync to resolve conflicts
+in generated files. Before building, run `npm run integrate`: the GUI build reads
 `packages/scratch-gui/static`, which keeps the previous SDK until the overlay is applied again.
 `verify:brickwright-sync` also fails whenever BrickWright changes one of the four shared
 interaction files (`transform-math`, `touch-gestures`, `box-selection`, `camera-pointer`):
 re-vendor with `node scripts/sync-editor-interaction.mjs <BrickWright checkout>` in CrispCAD and
-record a commit that is on BrickWright `main` in `docs/brickwright-provenance.json`. Checks: CrispCAD
-`npm run verify:brickwright` pointed at the BrickWright checkout (one case per document version,
-41 to the newest) and `verify:brickwright-sync`; BrickWright
-`node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check`, `npm run gen:cad-robots` then
-`gen:cad-robots:check`, `node --test test/cad-sdk-fetch-pins.test.mjs`, `npm run prove:pins`,
-`node scripts/verify-built-cad-sdk.mjs` after a build, the seven `scripts/verify-cad-editor.mjs`
-variants (default, `--sdk-only`, `--ipad`, `--shapes-ui`, `--sdk-only --shapes-ui`, `--robots`,
-`--robots --ipad`) and the build with `BW_ENABLE_CAD=0` checked with `--expect-absent`. Under
-load, `prove:pins` has failed only in an unrelated i80386 font test whose python helper timed
+record a commit that is on BrickWright `main` in `docs/brickwright-provenance.json`.
+
+1. In CrispCAD, point `npm run verify:brickwright` (one case per document version, 41 to the
+   newest) and `npm run verify:brickwright-sync` at the BrickWright checkout.
+2. In BrickWright, run `node scripts/sync-cad-sdk.mjs <CrispCAD checkout> --check` and
+   `npm run gen:cad-robots -- <CrispCAD checkout> --check`. The explicit path checks the
+   live factories. If an intentional change needs new projects, regenerate with the same
+   command without `--check` and review the changed archive entries. Run
+   `npm run gen:cad-robots:check` separately to test repackaging the embedded documents.
+3. Run `node --test test/cad-sdk-fetch-pins.test.mjs test/cad-browser-fixtures.test.mjs`
+   and `npm run prove:pins`.
+4. After the build run `node scripts/verify-built-cad-sdk.mjs` and all seven
+   `scripts/verify-cad-editor.mjs` variants (default, `--sdk-only`, `--ipad`, `--shapes-ui`,
+   `--sdk-only --shapes-ui`, `--robots`, `--robots --ipad`). Build again with `BW_ENABLE_CAD=0`
+   and run `node scripts/verify-cad-editor.mjs --expect-absent`.
+
+Under load, `prove:pins` has failed only in an unrelated i80386 font test whose python helper timed
 out: rerun it alone. Done when BrickWright `main` pins the new CrispCAD commit with those checks
 passing, and a dated note in `docs/CAD-EDITOR-INTEGRATION.md` says so.
 
