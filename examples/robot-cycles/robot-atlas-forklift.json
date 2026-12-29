@@ -1,0 +1,63 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "chassisX": {"body": "chassis", "axis": "x"},
+    "forkTipZ": {"body": "forks", "axis": "z", "localPoint": [50, 14, 4.5]},
+    "crateX": {"body": "pallet-crate", "axis": "x"},
+    "crateZ": {"body": "pallet-crate", "axis": "z"}
+  },
+  "convergence": {"travel": {"chassisX": 5, "forkTipZ": 3, "crateX": 5, "crateZ": 3}},
+  "phases": [
+    {
+      "name": "Settle with the forks under the pallet",
+      "seconds": 0.35,
+      "motors": {
+        "drive-a": {"angle": 0, "effort": 0.25},
+        "drive-b": {"angle": 0, "effort": 0.25},
+        "tilt-c": {"angle": 0, "effort": 0.25},
+        "lift-d": {"distance": 0, "effort": 15}
+      },
+      "expect": {"lift-d": [-1, 1], "crateZ": [33, 37]}
+    },
+    {
+      "name": "Lift the pallet clear of the floor",
+      "seconds": 0.75,
+      "motors": {"lift-d": {"distance": 18, "effort": 15, "moveSeconds": 0.45}},
+      "expect": {"lift-d": [16, 20], "forkTipZ": [24, 33], "crateZ": [43, 55]}
+    },
+    {
+      "name": "Tilt the load back",
+      "seconds": 0.55,
+      "motors": {"tilt-c": {"angle": -5, "effort": 0.25, "moveSeconds": 0.25}},
+      "expect": {"tilt-c": [-7, -3], "forkTipZ": [27, 38], "crateZ": [43, 60]}
+    },
+    {
+      "name": "Drive forward with the pallet raised",
+      "seconds": 0.9,
+      "motors": {
+        "drive-a": {"angle": 45, "effort": 0.25, "moveSeconds": 0.55},
+        "drive-b": {"angle": 45, "effort": 0.25, "moveSeconds": 0.55}
+      },
+      "expect": {"drive-a": [42, 48], "drive-b": [42, 48], "chassisX": [14, 33], "crateX": [117, 145]},
+      "during": {"crateZ": [43, 61]}
+    },
+    {
+      "name": "Level and lower the pallet",
+      "seconds": 0.9,
+      "motors": {
+        "tilt-c": {"angle": 0, "effort": 0.25, "moveSeconds": 0.3},
+        "lift-d": {"distance": 0, "effort": 15, "moveSeconds": 0.55}
+      },
+      "expect": {"lift-d": [-1, 1], "tilt-c": [-2, 2], "crateZ": [33, 38], "crateX": [115, 145]}
+    },
+    {
+      "name": "Back away and return the drives home",
+      "seconds": 1,
+      "motors": {
+        "drive-a": {"angle": 0, "effort": 0.25, "moveSeconds": 0.6},
+        "drive-b": {"angle": 0, "effort": 0.25, "moveSeconds": 0.6}
+      },
+      "expect": {"drive-a": [-3, 3], "drive-b": [-3, 3], "chassisX": [-9, 9], "forkTipZ": [6, 15], "crateX": [115, 145], "crateZ": [33, 38]}
+    }
+  ]
+}

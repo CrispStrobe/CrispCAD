@@ -16,7 +16,7 @@ beforeAll(async()=>{
  J=await initJolt();
 });
 
-it('ships an editable mobile forklift with TT drives (A/B), linear mast slider (A), and servo tilt (C)',()=>{
+it('ships an editable mobile forklift with TT drives (A/B), linear mast slider (D), and servo tilt (C)',()=>{
  const doc=parseDocument(serializeDocument(createPresetDocument(ATLAS_FORKLIFT_ID)));
  expect(shapeCatalog.some(p=>p.id===ATLAS_FORKLIFT_ID&&p.category==='Robots')).toBe(true);
  expect(doc.simulation?.fixBase).toBe(false);
@@ -81,7 +81,7 @@ for(const part of Object.keys(atlasForkliftPartPrograms) as AtlasForkliftPart[])
  });
 }
 
-it('raises the pallet crate with slider A, tilts forks via servo C, and drives in Jolt physics',async()=>{
+it('raises the pallet crate with slider D, tilts forks via servo C, and drives in Jolt physics',async()=>{
  const doc=createAtlasForkliftDocument();
  const geometry=kernel.evaluate(doc);
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
@@ -91,13 +91,27 @@ it('raises the pallet crate with slider A, tilts forks via servo C, and drives i
  for(const id of ['forks','pallet-crate'])expect(prepared.get(id)!.certificate.strategy).toBe('supplied');
  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.8,groundRestitution:.02});
  try{
-  const crateZ0=world.pose('pallet-crate').positionMm[2];
+  // Keep the forks level and the wheels parked while the chassis settles.
+  // An unpowered tilt joint lets the tines swing away from the pallet.
+  const advanceWithLevelForks=(steps:number)=>{
+   for(let i=0;i<steps;i++){
+    world.setHingeServo('tilt-c',0,.25);
+    world.step(.005);
+   }
+  };
+  world.setHingeMotor('drive-a',0,.25);
+  world.setHingeMotor('drive-b',0,.25);
+  world.setSliderMotor('lift-d',0,15);
+  advanceWithLevelForks(70);
+  // A real lift raises even the crate's lowest material point.
+
+  const crateZ0=world.geometryBoundsMm('pallet-crate').min[2];
   const chassisX0=world.pose('chassis').positionMm[0];
 
   world.setSliderMotor('lift-d',80,15);
-  for(let i=0;i<80;i++)world.step(.005);
+  advanceWithLevelForks(80);
 
-  const crateZ1=world.pose('pallet-crate').positionMm[2];
+  const crateZ1=world.geometryBoundsMm('pallet-crate').min[2];
   expect(world.sliderPosition('lift-d')).toBeGreaterThan(8);
   expect(crateZ1-crateZ0).toBeGreaterThan(5);
 

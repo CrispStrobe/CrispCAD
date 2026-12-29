@@ -1,0 +1,32 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "puckX": {"body": "puck-1", "localPoint": [0, 0, 6], "axis": "x"},
+    "puckY": {"body": "puck-1", "localPoint": [0, 0, 6], "axis": "y"},
+    "puckZ": {"body": "puck-1", "localPoint": [0, 0, 6], "axis": "z"}
+  },
+  "convergence": {"travel": {"puckX": 2, "puckY": 1.5, "puckZ": 0.5}},
+  "phases": [
+    {
+      "seconds": 0.25,
+      "motors": {"gantry-a": {"speed": 80, "effort": 15}, "gantry-b": {"speed": 120, "effort": 15}, "sweeper-c": {"speed": 200.535, "effort": 0.2}},
+      "expect": {"gantry-a": [5, 30], "gantry-b": [5, 33], "sweeper-c": [10, 55], "puckY": [42, 48]},
+      "during": {"puckZ": [5.5, 6.5]}
+    },
+    {
+      "seconds": 0.1,
+      "motors": {"gantry-a": "stop", "gantry-b": "stop", "sweeper-c": "stop"},
+      "during": {"puckZ": [5.5, 6.5]}
+    },
+    {
+      "seconds": 0.8,
+      "motors": {
+        "gantry-a": {"distance": 0, "moveSeconds": 0.6, "effort": 15},
+        "gantry-b": {"distance": 0, "moveSeconds": 0.6, "effort": 15},
+        "sweeper-c": {"angle": 0, "moveSeconds": 0.6, "effort": 0.2}
+      },
+      "expect": {"gantry-a": [-0.5, 0.5], "gantry-b": [-0.5, 0.5], "sweeper-c": [-1, 1], "puckY": [42, 75]},
+      "during": {"puckZ": [5.5, 6.5]}
+    }
+  ]
+}

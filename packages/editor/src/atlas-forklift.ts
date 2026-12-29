@@ -36,13 +36,16 @@ const motorHoles=[-31,32].flatMap(x=>[-7,7].map(y=>[x+5.7,y]));
 export const atlasForkliftPartPrograms={
  chassis:program(`param thickness:mm=4;
 // Mobile chassis deck with TT cradle countersunk M3 bores, Feather controller standoffs,
-// rear ground skid, and front M3 mast flange mounting holes.
+// rear and front ground skids, and front M3 mast flange mounting holes.
 let plate=extrude(thickness,[[-105,-40],[-92,-53],[-14,-53],[50,-27],[50,27],[-14,53],[-92,53],[-105,40]]);
 let rearSkid=move([-95,0,-6.75],cylinder(10,13.5,16));
+// Keep the tines level enough to lift after the rear-drive chassis settles.
+// Below the mast, two wear pads leave 0.5 mm clearance at the authored pose.
+let frontSkids=forValues(y,[-18,18],move([38,y,-6.25],box(12,10,13.5)));
 let featherBosses=union(
   ${[-55,-4.2].flatMap(x=>[-11.43,11.43].map(y=>`move([${x},${y},5.5],cylinder(2.6,3,16))`)).join(',\n  ')}
 );
-let body=union(plate,rearSkid,featherBosses);
+let body=union(plate,rearSkid,frontSkids,featherBosses);
 let ttBores=union(
   ${[-44,44].flatMap(my=>motorHoles.flatMap(([x,y])=>[
    bore(-60+x,my+y,2,12,1.7),

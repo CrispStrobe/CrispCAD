@@ -109,7 +109,9 @@ The first Titan check ended at 250 ms. With the indexer still turning at 4.5 rad
 
 Increasing solver iterations, adjusting convex radii and taking smaller steps did not reliably resolve both problems. In `5205377e` the solver looks for approaching contacts within 2 mm in scenes with self-collision disabled, at least two sliders and a loose dynamic part. Two closing jaws alone can cover 1.2 mm relative to one another in 5 ms. This is a world-wide prediction distance. It also applies to custom scenes matching those conditions. Other scenes keep 0.1 mm. Continuous collision detection and the 0.02 mm penetration allowance stay in place.
 
-Only Titan and Cyclone matched among the 22 robot assemblies. Titan also needed a continuous bearing surface. Grooves across the pad divided the contact into narrow edges, and even grooves near the ends made the result sensitive to the prediction distance. Both jaws now use the same CAD Script with flat pads and a rail clearance parameter of 0.25 mm per side. Saved designs retain their original scripts.
+Titan and Cyclone were the two scenes tested in that solver change.
+The catalogue audit for the full-cycle review found four matches for the
+predicate, including Hermes and Vector. Titan also needed a continuous bearing surface. Grooves across the pad divided the contact into narrow edges, and even grooves near the ends made the result sensitive to the prediction distance. Both jaws now use the same CAD Script with flat pads and a rail clearance parameter of 0.25 mm per side. Saved designs retain their original scripts.
 
 Peak errors in millimetres, sampled at every solver step with the release WASM build. The stock centre is measured from the pilot axis and the puck height from its initial 6 mm.
 
@@ -120,3 +122,102 @@ Peak errors in millimetres, sampled at every solver step with the release WASM b
 | Cyclone absolute height change through 250 ms | 13.714 | 0.009 | 15.877 | 0.016 |
 
 At both rates Titan reached its 120° stop with a 16.00 mm opening. Cyclone moved the puck 20.13 and 20.60 mm along Y. Run `tests/titan-vise.test.ts` and `tests/cyclone-sorter.test.ts` to repeat the checks. The tests sample position and slide limits throughout, check the opening continuously from 250 ms and compare the two puck paths every 5 ms within 1.5 mm. These checks cover the specified motions in simulation. Printed tolerances, motor performance and other loads still need physical testing.
+
+## Full-cycle CLI checks
+
+Build the packages, then run the six assembly cycles with a fresh output directory.
+
+```sh
+npm run build:packages
+node scripts/review-robots.mjs --cycles --out /tmp/robot-cycles
+```
+
+Append one or more preset IDs to run a subset. Without `--cycles` the
+review checks geometry and previews as before. Each cycle uses a JSON
+[scenario](../examples/robot-cycles) with the normal CLI motor commands
+and probes. A single scenario also works with `simulate <project> --scenario <file.json>`.
+
+| Robot | Checked outcome |
+| --- | --- |
+| Atlas | Settle on the floor, lift the pallet, tilt and carry it, set it down and back away |
+| Cyclone | Sweep the puck without lifting it, let it settle and return the gantry and paddle |
+| Hermes | Lower clear of the crate, push it along the apron, back away, raise, swivel and reset |
+| Kestrel | Reach, cycle the jaw, lift and yaw with 0.2 N applied at the tip, then return home |
+| Quasar | Index a blank, press it, retract the ram, eject the blank and return the ejector |
+| Titan | Index while clamping, retain the stock on the pilot, open the jaws and return home |
+
+The five contact-driven checks run at 200 and 400 Hz. Both rates must
+pass the specified ranges. The shared-time comparisons cover the
+entire cycle, including travel between phase boundaries. Kestrel's
+applied-load cycle runs at 200 Hz. Cyclone's two rates differed by
+1.54 mm in puck X after the sweep ended. The full-cycle X limit is
+2 mm. The existing 250 ms regression still compares the 3D puck
+path within 1.5 mm.
+
+`review.json` lists each failure's measured value, bounds or allowed
+difference, affected part IDs and time. A probe lists its body and a
+reference part. A joint lists the two connected parts. Each
+`*.motion.json` contains the solver readings, phase summaries and
+refinement results. With `--out`, the tool renders the failing solver
+pose to a PNG named for its rate and step. Multiple failures at one
+step share the image. The review exits with status 1 when a check fails.
+
+For an SDK update, run the same checks on the robot archives generated
+by CrispWright. The review verifies the archive bytes against the
+manifest before extracting the CAD document.
+
+```sh
+node scripts/review-robots.mjs --cycles \
+  --archives /path/to/crispwright/overlay/scratch-gui/static/cad-robots \
+  --out /tmp/robot-cycles-vendored
+```
+
+These scenarios drive the CAD mechanics directly. The packaged browser
+worker and the host's Widgets and Circuit program have their own checks
+in [TEST-RUNS.md](TEST-RUNS.md#check-a-vendored-sdk-in-chromium).
+
+### Atlas pallet lift
+
+At 1.1 s the original lift joint travelled 17.92 mm, but the fork tip
+was only 3.83 mm above the floor. The front of the chassis pitched down
+after the initial wait, and the pallet rose just 0.24 mm. The existing
+rear skid supports pitch in the other direction.
+
+Two CAD Script skids beneath the mast give the rolling chassis front
+support with 0.5 mm nominal ground clearance. The collision generator
+includes both pads. At 200 Hz the lift raised the fork tip to 27.35 mm
+and the pallet probe rose 15.00 mm. At 400 Hz those measurements were
+27.43 and 15.05 mm. The same chassis program is used for the assembly
+and the print layout. The generator also re-triangulated five wheel
+hulls over the same vertices, with the same shape qualification.
+
+### Hermes crate clearance
+
+Lowering at the home position put the spreader over the crate rim.
+At 400 Hz the crate ended at 15.5 mm instead of its original 6 mm
+height. Backing away before the descent avoids the rim. A second
+retreat before raising and swivelling keeps the spreader clear of
+the crate after pushing it. Both rates ended with the crate at
+6.0 mm and moved it more than 21 mm along the apron. The largest
+vertical difference during the cycle was 0.98 mm.
+
+### Contact prediction outside the mechanism
+
+Run `node scripts/probe-speculative-contact.mjs` to test the scene-wide
+prediction distance. A box moves past a wall while two parked sliders
+sit 500 mm away. The direct hit aims at the centre of the wall. The
+graze clears the wall's side before closing the forward gap. A third
+run moves the wall out of the way. Each run compares the 0.1 and 2 mm
+settings and measures the motion of the box centre.
+
+At a 0.8 mm forward gap, the graze has 1.44 mm of side clearance by
+the time its forward edge would reach the wall. At 200 Hz, the
+2 mm setting slowed the forward speed from 260 to 162.2 mm/s and
+changed the centre path by 3.16 mm over 30 ms. The 400 Hz run only
+showed this effect at the tighter 0.2 mm gap. All clear controls
+agreed between settings. The direct hit rebounded at about 26 mm/s
+under both settings, with a different contact step.
+
+The current setting still has a measurable role in the Titan and
+Cyclone checks above. The probe records a case for testing a future
+pair-specific solution.

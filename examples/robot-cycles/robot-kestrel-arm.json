@@ -1,0 +1,63 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "tipY": {"body": "boom", "axis": "y", "localPoint": [146, -5, 2]},
+    "tipZ": {"body": "boom", "axis": "z", "localPoint": [146, -5, 2]},
+    "jawZ": {"body": "jaw", "axis": "z", "localPoint": [32, -4, 3]},
+    "cargoZ": {"body": "cargo-cube", "axis": "z"}
+  },
+  "phases": [
+    {
+      "name": "Settle at home",
+      "seconds": 0.4,
+      "motors": {
+        "yaw-a": {"angle": 0, "effort": 0.15},
+        "lift-b": {"angle": 0, "effort": 0.15},
+        "grip-c": {"angle": 0, "effort": 0.15}
+      },
+      "expect": {"tipY": [-12, -9], "tipZ": [54, 60], "jawZ": [67, 73], "cargoZ": [-1, 1]}
+    },
+    {
+      "name": "Reach down to the cargo station with the jaw open",
+      "seconds": 0.75,
+      "motors": {
+        "lift-b": {"angle": 14, "effort": 0.15, "moveSeconds": 0.4},
+        "grip-c": {"angle": -12, "effort": 0.15, "moveSeconds": 0.35}
+      },
+      "expect": {"lift-b": [12, 16], "grip-c": [-14, -10], "tipZ": [19, 26], "jawZ": [38, 46]}
+    },
+    {
+      "name": "Close the jaw at the cargo station",
+      "seconds": 0.65,
+      "motors": {"grip-c": {"angle": 15, "effort": 0.15, "moveSeconds": 0.35}},
+      "expect": {"grip-c": [13, 17], "tipZ": [19, 26], "jawZ": [23, 33]}
+    },
+    {
+      "name": "Lift and swing against a downward jaw load",
+      "seconds": 0.9,
+      "motors": {
+        "lift-b": {"angle": -12, "effort": 0.15, "moveSeconds": 0.55},
+        "yaw-a": {"angle": 30, "effort": 0.15, "moveSeconds": 0.55}
+      },
+      "forces": [{"body": "jaw", "localPoint": [32, -4, 3], "fromN": [0, 0, 0], "forceN": [0, 0, -0.2], "rampSeconds": 0.3, "rampProfile": "smooth"}],
+      "expect": {"yaw-a": [27, 33], "lift-b": [-14, -10], "tipY": [55, 74], "tipZ": [83, 91], "jawZ": [84, 99]}
+    },
+    {
+      "name": "Open the jaw and remove the test load",
+      "seconds": 0.65,
+      "motors": {"grip-c": {"angle": -12, "effort": 0.15, "moveSeconds": 0.35}},
+      "forces": [{"body": "jaw", "localPoint": [32, -4, 3], "fromN": [0, 0, -0.2], "forceN": [0, 0, 0], "rampSeconds": 0.3, "rampProfile": "smooth"}],
+      "expect": {"grip-c": [-14, -10], "jawZ": [100, 112]}
+    },
+    {
+      "name": "Return wrist and shoulder to their starting pose",
+      "seconds": 0.9,
+      "motors": {
+        "yaw-a": {"angle": 0, "effort": 0.15, "moveSeconds": 0.55},
+        "lift-b": {"angle": 0, "effort": 0.15, "moveSeconds": 0.55},
+        "grip-c": {"angle": 0, "effort": 0.15, "moveSeconds": 0.55}
+      },
+      "expect": {"yaw-a": [-2, 2], "lift-b": [-2, 2], "grip-c": [-2, 2], "tipY": [-13, -8], "tipZ": [53, 61], "jawZ": [67, 74], "cargoZ": [-1, 1]}
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "stockX": {"body": "workpiece", "localPoint": [0, 0, 8.8], "axis": "x"},
+    "stockY": {"body": "workpiece", "localPoint": [0, 0, 8.8], "axis": "y"},
+    "stockZ": {"body": "workpiece", "localPoint": [0, 0, 8.8], "axis": "z"}
+  },
+  "convergence": {"travel": {"stockX": 0.3, "stockY": 0.3, "stockZ": 0.3}},
+  "phases": [
+    {
+      "seconds": 0.1,
+      "motors": {"indexer-a": {"speed": 257.831, "effort": 0.25}},
+      "during": {"stockX": [-0.28, 0.28], "stockY": [-0.28, 0.28], "stockZ": [49.75, 50.25]}
+    },
+    {
+      "seconds": 0.15,
+      "motors": {"jaw-left-b": {"speed": 120, "effort": 25}, "jaw-right-c": {"speed": 120, "effort": 25}},
+      "expect": {"jaw-left-b": [16.5, 17.3], "jaw-right-c": [16.5, 17.3]},
+      "during": {"stockX": [-0.28, 0.28], "stockY": [-0.28, 0.28], "stockZ": [49.75, 50.25]}
+    },
+    {
+      "seconds": 0.35,
+      "expect": {"indexer-a": [119.5, 120.5]},
+      "during": {
+        "jaw-left-b": [16.5, 17.3], "jaw-right-c": [16.5, 17.3],
+        "stockX": [-0.28, 0.28], "stockY": [-0.28, 0.28], "stockZ": [49.75, 50.25]
+      }
+    },
+    {
+      "seconds": 0.9,
+      "motors": {
+        "indexer-a": {"angle": 0, "moveSeconds": 0.65, "effort": 0.25},
+        "jaw-left-b": {"distance": 0, "moveSeconds": 0.3, "effort": 15},
+        "jaw-right-c": {"distance": 0, "moveSeconds": 0.3, "effort": 15}
+      },
+      "expect": {
+        "indexer-a": [-1, 1], "jaw-left-b": [-0.3, 0.4], "jaw-right-c": [-0.3, 0.4],
+        "stockX": [-0.35, 0.35], "stockY": [-0.35, 0.35], "stockZ": [49.75, 50.25]
+      }
+    }
+  ]
+}

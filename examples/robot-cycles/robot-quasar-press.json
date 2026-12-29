@@ -1,0 +1,41 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "blankX": {"body": "blank", "localPoint": [0, 0, 5], "axis": "x"},
+    "blankY": {"body": "blank", "localPoint": [0, 0, 5], "axis": "y"},
+    "blankZ": {"body": "blank", "localPoint": [0, 0, 5], "axis": "z"}
+  },
+  "convergence": {"travel": {"dial-a": 1, "ram-b": 1}},
+  "phases": [
+    {
+      "seconds": 3,
+      "motors": {"dial-a": {"angle": 90, "moveSeconds": 2, "effort": 0.35}, "ram-b": {"speed": 20, "effort": 0.2}},
+      "expect": {"dial-a": [89.5, 90.5], "blankX": [12, 26], "blankY": [-10, 10], "blankZ": [42, 50]}
+    },
+    {
+      "seconds": 1,
+      "motors": {"ram-b": {"speed": -20, "effort": 0.1}},
+      "expect": {"ram-b": [-6, -3], "blankX": [12, 26], "blankZ": [42, 50]}
+    },
+    {
+      "seconds": 1,
+      "motors": {"ram-b": {"speed": 20, "effort": 0.2}},
+      "expect": {"ram-b": [1, 10]}
+    },
+    {
+      "seconds": 2,
+      "motors": {"ram-b": {"speed": 0, "effort": 0.2}, "eject-c": {"speed": 60, "effort": 0.05}},
+      "expect": {"eject-c": [79.5, 80.5], "blankX": [36, 140]}
+    },
+    {
+      "seconds": 2,
+      "motors": {"eject-c": {"speed": -60, "effort": 0.05}},
+      "expect": {"eject-c": [-0.5, 0.5]}
+    },
+    {
+      "seconds": 0.5,
+      "motors": {"eject-c": {"speed": 0, "effort": 0.05}},
+      "expect": {"eject-c": [-0.5, 0.5], "blankX": [36, 160], "blankZ": [5, 20]}
+    }
+  ]
+}

@@ -11,6 +11,35 @@ Newest first.
 
 ## 2026-12-29
 
+### Six robot cycle checks and Atlas front support
+
+`review-robots.mjs --cycles` runs the six [motion
+scenarios](ROBOT-REDESIGN.md#full-cycle-cli-checks) from catalog factories
+or manifest-verified CrispWright archives. Failed checks report the
+part IDs, reading, threshold and time, and render the solved pose.
+The 11 solver runs on the generated archives reproduced the factory
+motion reports byte for byte. The original Atlas archive failed the
+new gate and produced a render for the 1.1 s fork-height error.
+
+Two CAD Script pads beneath the Atlas mast support the chassis after
+it settles. At 1.1 s the fork tip rose from 3.83 mm in the original
+model to 27.35 mm at 200 Hz and 27.43 mm at 400 Hz. The pallet rose
+15.00 and 15.05 mm in the supported runs. Regenerated the chassis
+collision asset and the two Atlas previews. The focused Atlas test
+holds the tilt while settling and measures the crate's lowest point.
+
+The isolated [contact probe](ROBOT-REDESIGN.md#contact-prediction-outside-the-mechanism)
+measured a 3.16 mm path change at 200 Hz under 2 mm contact prediction
+even though the moving box's free path clears the wall. The catalogue
+audit identified Titan, Cyclone, Hermes and Vector as scenes where the
+wider window applies.
+
+The package build, Atlas collision generator and all 68 static presets
+passed. Across the focused run and the Atlas rerun, all 94 tests in
+eight suites passed. CrispWright's packager generated all 22 project
+archives. The SB3 compatibility proof passed 82 checks through
+document version 121. The translation check passed.
+
 ### Direct-edit 3D handles for v112/v121 2D profiles (`let` bindings) & MCP `cad_sketch_on_face` parity (no schema bump)
 
 - **CAD Script direct-edit handles & named `let` profile traversal (`packages/core/src/code.ts`, `code-numbers.ts`):**
@@ -593,7 +622,7 @@ the updated English and German crane instructions.
 
 ### Sustained clamping and puck contact (P53)
 
-[5205377e](https://github.com/CrispStrobe/CrispCAD/commit/5205377e77278ba00f76131d4c0c13e3eaff83bc) gives Titan two flat CAD Script jaw pads and adjusts contact prediction in worlds with at least two sliders, self-collision off and loose stock. Only Titan and Cyclone qualified among the 22 assemblies. The [motion report](ROBOT-REDESIGN.md#sustained-contact-at-two-solver-rates) records the failed experiments, scope and measurements. At 200 and 400 Hz the peak stock offset stayed below 0.11 mm through 600 ms and the puck stayed within 0.017 mm of its starting height through 250 ms.
+[5205377e](https://github.com/CrispStrobe/CrispCAD/commit/5205377e77278ba00f76131d4c0c13e3eaff83bc) gives Titan two flat CAD Script jaw pads and adjusts contact prediction in worlds with at least two sliders, self-collision off and loose stock. The motion checks in that change covered Titan and Cyclone. The [motion report](ROBOT-REDESIGN.md#sustained-contact-at-two-solver-rates) records the failed experiments, scope and measurements. At 200 and 400 Hz the peak stock offset stayed below 0.11 mm through 600 ms and the puck stayed within 0.017 mm of its starting height through 250 ms.
 
 The package and standalone TypeScript checks passed, as did 58 focused tests and a rerun of 18 with stronger motion assertions. Both collision generators reproduced their data and all 68 catalog checks passed. Only the Titan assembly and print layout previews changed.
 

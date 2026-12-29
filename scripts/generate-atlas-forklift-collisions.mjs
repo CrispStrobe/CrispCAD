@@ -21,6 +21,7 @@ function evalPartExpr(part,partDocument,kernel,expression,compact=true){
 function chassisCandidates({kernel,extrudedCandidates,partDocument}){
  return [
   ...extrudedCandidates(evalPartExpr('chassis',partDocument,kernel,'rearSkid'),-13.5,0),
+  ...extrudedCandidates(evalPartExpr('chassis',partDocument,kernel,'frontSkids'),-13,0),
   ...extrudedCandidates(evalPartExpr('chassis',partDocument,kernel,'subtract(plate,ttBores,featherBores,mastBores,deckCutouts)'),0,4),
   ...extrudedCandidates(evalPartExpr('chassis',partDocument,kernel,'subtract(featherBosses,featherBores)'),4,7),
  ];

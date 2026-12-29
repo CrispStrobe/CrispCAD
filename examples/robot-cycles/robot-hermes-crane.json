@@ -1,0 +1,60 @@
+{
+  "solverHz": 200,
+  "probes": {
+    "spreaderX": {"body": "spreader", "axis": "x"},
+    "spreaderZ": {"body": "spreader", "axis": "z"},
+    "fingerY": {"body": "spreader", "axis": "y", "localPoint": [14, 0, 4]},
+    "crateX": {"body": "crate", "axis": "x"},
+    "crateZ": {"body": "crate", "axis": "z"}
+  },
+  "convergence": {"travel": {"spreaderZ": 1.5, "crateX": 4, "crateZ": 2}},
+  "phases": [
+    {
+      "name": "Move the raised spreader clear of the crate",
+      "seconds": 0.6,
+      "motors": {
+        "bridge-a": {"distance": -8, "effort": 25, "moveSeconds": 0.35},
+        "hoist-b": {"distance": 0, "effort": 25},
+        "swivel-c": {"angle": 0, "effort": 0.25}
+      },
+      "expect": {"spreaderX": [-9, -7], "spreaderZ": [23, 26], "crateX": [23, 27], "crateZ": [5, 8]}
+    },
+    {
+      "name": "Lower the spreader to the crate",
+      "seconds": 0.7,
+      "motors": {"hoist-b": {"distance": -15, "effort": 25, "moveSeconds": 0.35}},
+      "expect": {"hoist-b": [-16, -14], "spreaderZ": [8, 11], "crateX": [23, 27], "crateZ": [5, 8]}
+    },
+    {
+      "name": "Traverse and push the apron-supported crate",
+      "seconds": 1.15,
+      "motors": {"bridge-a": {"distance": 19, "effort": 25, "moveSeconds": 0.8}},
+      "expect": {"bridge-a": [18, 20], "spreaderX": [17, 21], "crateX": [36, 55]},
+      "during": {"crateZ": [3, 12]}
+    },
+    {
+      "name": "Back the spreader away from the crate",
+      "seconds": 0.65,
+      "motors": {"bridge-a": {"distance": 8, "effort": 25, "moveSeconds": 0.4}},
+      "expect": {"spreaderX": [7, 9], "crateX": [36, 55], "crateZ": [5, 8]}
+    },
+    {
+      "name": "Raise and swivel the spreader clear",
+      "seconds": 0.75,
+      "motors": {
+        "hoist-b": {"distance": 0, "effort": 25, "moveSeconds": 0.4},
+        "swivel-c": {"angle": 40, "effort": 0.25, "moveSeconds": 0.5}
+      },
+      "expect": {"hoist-b": [-1, 1], "swivel-c": [37, 43], "spreaderZ": [23, 26], "fingerY": [-10.5, -7.5]}
+    },
+    {
+      "name": "Return trolley and spreader to home",
+      "seconds": 0.85,
+      "motors": {
+        "bridge-a": {"distance": 0, "effort": 25, "moveSeconds": 0.5},
+        "swivel-c": {"angle": 0, "effort": 0.25, "moveSeconds": 0.5}
+      },
+      "expect": {"bridge-a": [-1, 1], "swivel-c": [-2, 2], "spreaderX": [-1, 1], "spreaderZ": [23, 26], "fingerY": [-1, 1], "crateX": [36, 55], "crateZ": [5, 8]}
+    }
+  ]
+}

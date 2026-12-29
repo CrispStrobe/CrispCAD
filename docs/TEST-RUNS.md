@@ -24,7 +24,10 @@ This reads the SDK and the Quasar, Titan and Cyclone archives from the host chec
 It starts a temporary loopback server and launches the shared Chromium. The worker loads the
 packaged geometry and physics engines. The check covers a short dial command, parking and
 restarting, one press cycle, the first clamp and one sweep. The GUI build and its touch
-and desktop checks are separate.
+and desktop checks are separate. Before updating the SDK pin, run the
+[full-cycle robot review](ROBOT-REDESIGN.md#full-cycle-cli-checks) on the generated
+CrispWright archives. It uses the manifest hashes and the same motion
+scenarios as the factory review.
 
 ## On Colab CPU runtimes
 
