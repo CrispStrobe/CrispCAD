@@ -207,7 +207,7 @@ export function compileModelSource(source:string,context:CadDocument,options:{re
   if(node.kind==='pattern'&&node.pattern&&typeof node.pattern==='object'){
    const restore=(value:unknown)=>value instanceof Formula?value.expression:value;
    const pattern=node.pattern;
-   pattern.count=restore(pattern.count);
+   if(pattern.mode!=='points')pattern.count=restore(pattern.count);
    if(pattern.mode==='linear')for(const key of ['spacing','count2','spacing2'])if(pattern[key]!==undefined)pattern[key]=restore(pattern[key]);
    if(pattern.mode==='path')for(const key of ['spacing','start'])if(pattern[key]!==undefined)pattern[key]=restore(pattern[key]);
    if(pattern.mode==='circular'){

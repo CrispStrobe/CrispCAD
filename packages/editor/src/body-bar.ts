@@ -51,7 +51,7 @@ export function mountBodyBar(parent:HTMLElement,options:BodyBarOptions){
   {action:'sketch-on-face',label:t('Sketch on face'),hint:t('Draw a sketch on a flat face, then extrude or cut it'),icon:'Sketch',mode:'exact-one'},
   {action:'hole',label:t('Hole'),hint:t('Drill a standard screw hole into a flat face'),icon:'Hole',mode:'exact-one'},
   {action:'mirror',label:t('Mirror'),hint:t('Mirror the selected body across a plane'),icon:'Mirror',mode:'solid-one'},
-  {action:'pattern',label:t('Pattern'),hint:t('Repeat a selected body in a line, in a circle or along a curve'),icon:'Pattern',mode:'solid-one'},
+  {action:'pattern',label:t('Pattern'),hint:t('Repeat a selected body in a line, in a circle, along a curve or at sketch points'),icon:'Pattern',mode:'solid-one'},
   {action:'split-body',label:t('Split'),hint:t('Split the selected body with a plane'),icon:'Cut with sheet',mode:'solid-one'},
   {action:'convert-solid',label:t('Convert to solid'),hint:t('Convert a flat Z-extruded triangle mesh into an editable solid for Round/Bevel/Hollow'),icon:'Extrude',mode:'mesh-one'},
   {action:'repair-mesh',label:t('Repair mesh'),hint:t('Check and repair an imported triangle mesh'),icon:'Repair',mode:'mesh-one'},

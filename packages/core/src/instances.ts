@@ -20,7 +20,7 @@ import {t} from './i18n.js';
 import {KEPT_TOOL_DOCUMENT_VERSION} from './document-version.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 import {eulerFromMatrix,rotationMatrix} from './fasteners.js';
-import {isSketchFeature} from './features.js';
+import {isSketchFeature,mapPatternSketch} from './features.js';
 import {mapSweepSketches} from './sweep-feature.js';
 import {keepInstanceLooks,mapLookIds} from './face-looks.js';
 import {followCopiedLoftBodies,loftBodies,mapLoftSketches} from './loft-feature.js';
@@ -125,7 +125,7 @@ export function materializeInstance(d:CadDocument,id:string,from:CadDocument,mak
   };
   if(isSketchFeature(n)||n.kind==='rib')n.sketchId=copySketch(n.sketchId);
   if(n.kind==='loft')mapLoftSketches(n,copySketch);
-  if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);if(n.kind==='pattern'&&n.pattern.mode==='path')n.pattern={...n.pattern,path:copySketch(n.pattern.path)};
+  if(n.kind==='code'&&n.sweep)n.sweep=mapSweepSketches(n.sweep,copySketch);if(n.kind==='pattern')n.pattern=mapPatternSketch(n.pattern,copySketch);
   d.nodes[next]=n;return next;
  };
  copy(sourceId);followCopiedLoftBodies(d,map);mapLookIds(d,map.values(),old=>map.get(old));

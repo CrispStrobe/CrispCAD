@@ -4,6 +4,7 @@
 import {expect,test} from '@playwright/test';
 import type {Page,TestInfo} from '@playwright/test';
 import {addBlock,modelling,openModel,ready} from './modelling-helpers.js';
+import {reveal} from './panels.js';
 
 test.use({actionTimeout:12_000});
 const shot=(page:Page,info:TestInfo,name:string)=>page.screenshot({path:info.outputPath(name)});
@@ -17,6 +18,31 @@ const onPlane=async(page:Page,info:TestInfo)=>{
  const box=(await m.canvas.boundingBox())!,c=await m.centre();
  return {m,c,tool:(name:string)=>m.press(tools(page).getByRole('button',{name,exact:true})),tap:(x:number,y:number)=>m.tapAt({x:c.x+x,y:c.y+y}),at:(x:number,y:number)=>({x:box.x+c.x+x,y:box.y+c.y+y})};
 };
+
+test('draw and save standalone sketch points',async({page},info)=>{
+ test.setTimeout(120_000);
+ const {m,tool,tap}=await onPlane(page,info);
+ const sketchTools=tools(page),points=sketchTools.getByRole('button',{name:'Draw point',exact:true});
+ const save=sketchTools.getByRole('button',{name:'Save the sketch',exact:true});
+ await expect(save).toBeDisabled();
+ if(m.touch){
+  const box=(await points.boundingBox())!;
+  expect(box.width).toBeGreaterThanOrEqual(44);
+  expect(box.height).toBeGreaterThanOrEqual(44);
+ }
+ await tool('Draw point');
+ await tap(-50,30);
+ await tap(65,-35);
+ await expect.poll(()=>sketchOf(page)).toMatchObject({points:2,curves:0,areas:0});
+ await expect(save).toBeEnabled();
+ await expect(sketchTools.getByRole('button',{name:'Extrude (Enter)',exact:true})).toBeDisabled();
+ await m.press(save);
+ await expect(sketchTools).toBeHidden();
+ const edit=page.getByRole('button',{name:'Edit sketch: Sketch',exact:true});
+ await reveal(page,edit,'Objects');
+ await m.press(edit);
+ await expect.poll(()=>sketchOf(page)).toMatchObject({points:2,curves:0,areas:0});
+});
 
 test('a pattern keeps its count changeable, and is taken apart when wanted',async({page},info)=>{
  test.setTimeout(150_000);const {m,tool,tap}=await onPlane(page,info);

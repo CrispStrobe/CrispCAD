@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Pattern body on the tool base: repeat a selected body in a row, in a grid, in a circle or along a curve.
+// Pattern body on the tool base: repeat a selected body in a row, in a grid, in a circle, along a curve or at sketch points.
 // Pull the arrow for primary spacing (linear) or sweep angle (circular), or type a number or formula, with
 // wireframe instance boxes live while dragging and the real pattern on release. Uses the same
 // `patternBody` / `editPattern` commands as the terminal, MCP and CLI, one Undo step.
-import {bodyUsesSketch,evaluatePattern,featureValue,moveMatrix,nearestOnPath,nodeSketchIds,pathIsClosed,pathLength,pathPoints,sketchCurve,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,ExactKernelReport,FeatureScalar,LinearPatternSettings,PathPatternSettings,PatternSettings,PlanarSketch,SketchFaceFrame,Vec3} from '@brickwright/cad-core';
+import {bodyUsesSketch,evaluatePattern,faceSketchBehind,featureValue,isFacePlane,moveMatrix,nearestOnPath,nodeSketchIds,pathIsClosed,pathLength,pathPoints,pointPatternSettings,sketchCurve,t} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactKernelReport,FeatureScalar,LinearPatternSettings,PathPatternSettings,PatternSettings,PlanarSketch,PointPatternSettings,SketchFaceFrame,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh} from '@brickwright/cad-geometry';
 import {operationScalar} from './body-operation-panel.js';
 import type {BodyParts} from './body-parts.js';
@@ -33,6 +33,7 @@ export interface PatternToolOptions {
  readonly grid?:GridFields;
  readonly sweep?:FeatureScalar;
  readonly along?:AlongLine;
+ readonly atPoints?:PointPatternSettings;
  readonly center?:Record<'X'|'Y'|'Z',FeatureScalar>;
  /** Resolved flat face frames for face-attached sketches not yet committed on the document. */
  readonly faceFrames?:ReadonlyMap<string,SketchFaceFrame>;
@@ -125,6 +126,46 @@ function lineSettings(doc:CadDocument,id:string,center:Vec3,count:()=>number,was
   }};
 }
 
+function pointSettings(doc:CadDocument,frames:PatternToolOptions['faceFrames'],saved?:PointPatternSettings,draft=saved){
+ const drawings=Object.values(doc.sketches??{}).flatMap(sketch=>{
+  const {plane,profile}=sketch;
+  if(profile.kind!=='drawing')return [];
+  if(isFacePlane(plane)&&(plane.at||!frames?.has(sketch.id)&&(!plane.frame||faceSketchBehind(doc,sketch.id))))return [];
+  if(!Object.keys(profile.points).length&&sketch.id!==draft?.sketch&&sketch.id!==saved?.sketch)return [];
+  return [{sketch,points:profile.points}];
+ });
+ if(!drawings.length)return undefined;
+ const choose=document.createElement('select');
+ for(const {sketch} of drawings)choose.add(new Option(sketch.name,sketch.id));
+ if(draft&&drawings.some(({sketch})=>sketch.id===draft.sketch))choose.value=draft.sketch;
+ const list=document.createElement('div');list.className='pattern-point-list';list.setAttribute('role','group');list.setAttribute('aria-label',t('Sketch points (mm)'));
+ let current=draft?.sketch===choose.value?draft:pointPatternSettings(choose.value,[],saved);
+ let changed=()=>{};
+ const refresh=()=>{
+  const drawing=drawings.find(({sketch})=>sketch.id===choose.value)!;
+  const selected=new Set<string>();
+  for(const id of current.points)if(id!==null)selected.add(id);
+  const rows:HTMLLabelElement[]=[];
+  const pointIds=new Set([...Object.keys(drawing.points),...selected]);
+  for(const id of pointIds){
+   const point=Object.hasOwn(drawing.points,id)?drawing.points[id]:undefined;
+   const label=point?`${id} (${tidy(point[0])}, ${tidy(point[1])})`:t`Point ${id} is missing`;
+   const {box,row}=checkbox(label,selected.has(id));rows.push(row);
+   box.onchange=()=>{
+    if(box.checked)selected.add(id);else selected.delete(id);
+    current=pointPatternSettings(choose.value,[...selected],saved);changed();
+   };
+  }
+  list.replaceChildren(...rows);
+ };
+ refresh();
+ choose.onchange=()=>{
+  current=saved?.sketch===choose.value?saved:pointPatternSettings(choose.value,[],saved);
+  refresh();changed();
+ };
+ return {fields:[setting(t('Sketch'),choose),list],now:()=>current,connect:(onChange:()=>void)=>{changed=onChange;}};
+}
+
 export function patternTool(options:PatternToolOptions):ToolModel{
  const {doc,parts,id,edit,mesh}=options;
  const node=doc.nodes[id];
@@ -155,7 +196,7 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  const freeSpacing=ownSize===undefined?20:tidy(ownSize+PATTERN_GAP_MM);
  const savedSpacing:FeatureScalar=options.spacing??(previous?.mode==='linear'?previous.spacing:freeSpacing);
  const savedSweep:FeatureScalar=options.sweep??(previous?.mode==='circular'?previous.sweep:360);
- const savedCount:FeatureScalar=options.count??previous?.count??4;
+ const savedCount:FeatureScalar=options.count??(previous?.mode==='points'?undefined:previous?.count)??4;
  const savedAxis2=options.grid?.axis??(previous?.mode==='linear'?previous.axis2:undefined)??AXES.find(a=>a!==linearAxisValue)!;
  const savedSize2=extent(savedAxis2);
  const savedCount2=options.grid?.count??(previous?.mode==='linear'?previous.count2:undefined)??2;
@@ -170,8 +211,9 @@ export function patternTool(options:PatternToolOptions):ToolModel{
 
  const countInput=document.createElement('input');countInput.type='text';countInput.inputMode='decimal';countInput.value=String(savedCount);
  const line=mode==='path'?lineSettings(doc,id,box.center,()=>{try{return Math.max(2,Math.round(featureValue(operationScalar(countInput),doc,'scalar')));}catch{return 2;}},options.along??(previous?.mode==='path'?{...previous,settled:true}:undefined)):undefined;
+ const points=mode==='points'?pointSettings(doc,options.faceFrames,previous?.mode==='points'?previous:undefined,options.atPoints):undefined;
  const modeSelect=document.createElement('select');
- for(const [v,label] of [['linear',t('Linear')],['circular',t('Circular')],['path',t('Along a line')]] as const)modeSelect.add(new Option(label,v));
+ for(const [v,label] of [['linear',t('Linear')],['circular',t('Circular')],['path',t('Along a line')],['points',t('At sketch points')]] as const)modeSelect.add(new Option(label,v));
  modeSelect.value=mode;
 
  const axisSelect=document.createElement('select');
@@ -210,8 +252,8 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  const fields=document.createElement('div');fields.className='tool-fields';
  fields.append(
   setting(t('Pattern type'),modeSelect),
-  ...(mode==='path'?line?.top??[]:[setting(t('Pattern axis'),axisSelect)]),
-  countRow,
+  ...(mode==='points'?points?.fields??[]:mode==='path'?line?.top??[]:[setting(t('Pattern axis'),axisSelect)]),
+  ...(mode==='points'?[]:[countRow]),
   ...(mode==='linear'&&ownSize!==undefined?[setting(t('Gap between copies (mm)'),gapInput)]:[]),
   ...(mode==='linear'?[grid.row,...secondRows]:[]),
   ...(mode==='circular'?AXES.map(a=>centerInputs.get(a)!.row):[]),
@@ -246,8 +288,10 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    sweep:mode==='circular'?readValue():savedSweep,
    center:readCenter(),
    ...(line?{along:{...line.now(readValue()),settled:true as const}}:{}),
+   ...(points?{atPoints:points.now()}:{}),
   }));
  });
+ points?.connect(()=>changed());
  if(line)line.connect(again=>{if(again)options.restart(patternTool({...options,mode:'path',count:countInput.value.trim()||savedCount,along:line.now(readValue())}));else changed();});
  // Along another axis the body has another size, so an untouched spacing and the gap are worked out again.
  const restartRow=(spacing:FeatureScalar|undefined)=>{
@@ -281,11 +325,12 @@ export function patternTool(options:PatternToolOptions):ToolModel{
 
  return {
   title:t(previous?'Edit pattern':'Pattern body'),
-  hint:t('Repeat a selected body in a line, in a circle or along a curve'),
+  hint:t('Repeat a selected body in a line, in a circle, along a curve or at sketch points'),
   icon:'Pattern',
   fitResult:true,
   parts,
-  value:mode==='path'
+  value:mode==='points'?{label:t('Sketch points (mm)'),unit:'mm',min:0,max:1,initial:0,hidden:true}
+   :mode==='path'
    ?{label:t('Spacing (mm)'),unit:'mm',min:.01,max:100000,initial:line?.settings.spacing??20,...(line?.settings.spacing===undefined?{hidden:true}:{})}
    :mode==='linear'
    ?{label:t('Spacing (mm)'),unit:'mm',min:-10000,max:10000,initial:savedSpacing}
@@ -293,14 +338,22 @@ export function patternTool(options:PatternToolOptions):ToolModel{
   accepts:'faces',
   chosen:()=>({edges:[],faces:[]}),
   state:()=>JSON.stringify({id,edit,mode,axis:axisSelect.value,count:countInput.value,center:readCenter(),
-   ...(mode==='linear'&&grid.box.checked?{grid:readGrid()}:{}),...(line?{line:line.now()}:{})}),
+   ...(mode==='linear'&&grid.box.checked?{grid:readGrid()}:{}),...(line?{line:line.now()}:{}),...(points?{points:points.now()}:{})}),
   summary:()=>node.name,
-  missing:()=>mode==='path'&&!line?t('Draw a line first: a sketch or a curve through space.'):undefined,
+  missing:()=>{
+   if(mode==='points'){
+    if(!points)return t('Draw a sketch with points first.');
+    if(!points.now().points.some(point=>point!==null))return t('Choose sketch points for the copies.');
+   }
+   if(mode==='path'&&!line)return t('Draw a line first: a sketch or a curve through space.');
+   return undefined;
+  },
   tap:()=>undefined,
   picks:()=>[],
   fields,
   connect(onChange,value){changed=onChange;readValue=value.get;},
   spots():readonly HandleSpot[]{
+   if(mode==='points')return [];
    if(mode==='path'){const way=line?.way();return way?[{at:box.center,direction:way,perMm:1}]:[];}
    if(gridWithoutSource())return [];
    if(mode==='linear'){
@@ -311,6 +364,14 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    return [{at:box.center,direction:dir,perMm:3}];
   },
   preview(value:number):ToolPreview|undefined{
+   if(mode==='points'){
+    if(!source||!points)return undefined;
+    const sourceId=edit&&node.kind==='pattern'?node.source:id;
+    const made=tried(()=>evaluatePattern({kind:'pattern',id,source:sourceId,pattern:points.now()},doc));
+    if(made?.mode!=='points')return undefined;
+    const lines=made.copies.flatMap(({offset})=>boxLines(corners.map(c=>[c[0]+offset[0],c[1]+offset[1],c[2]+offset[2]] as Vec3)));
+    return {positions:[],indices:[],lines};
+   }
    if(mode==='linear')showGap(value);
    let n=0;
    try{n=Math.round(featureValue(operationScalar(countInput),doc,'scalar'));}catch{return undefined;}
@@ -347,12 +408,13 @@ export function patternTool(options:PatternToolOptions):ToolModel{
   async run(target:CadSession,_host,value:FeatureScalar){
    const countVal=operationScalar(countInput);
    const [first,second]=centerAxes();
-   const settings:PatternSettings=mode==='path'?{mode:'path',count:countVal,...line!.now(value)}:mode==='linear'
+   const settings:PatternSettings=mode==='points'?points!.now():mode==='path'?{mode:'path',count:countVal,...line!.now(value)}:mode==='linear'
     ?linearSettings(value)
     :{axis:axisSelect.value as 'X'|'Y'|'Z',count:countVal,mode:'circular',sweep:value,
       center:[operationScalar(centerInputs.get(first)!.input),operationScalar(centerInputs.get(second)!.input)]};
-   const chosenFrame=settings.mode==='path'?options.faceFrames?.get(settings.path):undefined;
-   const frames=chosenFrame&&settings.mode==='path'?new Map<string,SketchFaceFrame>([[settings.path,chosenFrame]]):undefined;
+   const sketchId=settings.mode==='points'?settings.sketch:settings.mode==='path'?settings.path:undefined;
+   const chosenFrame=sketchId?options.faceFrames?.get(sketchId):undefined;
+   const frames=chosenFrame&&sketchId?new Map<string,SketchFaceFrame>([[sketchId,chosenFrame]]):undefined;
    const commit=()=>{if(previous)target.editPattern(id,settings,frames);else target.patternBody(id,settings,frames);};
    if(frames&&options.faceKernel)target.withKernel(options.faceKernel,commit);else commit();
   },

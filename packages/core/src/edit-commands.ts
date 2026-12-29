@@ -12,7 +12,7 @@ import type {CadDocument,Vec3} from './document.js';
 import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
-import {featureValue,isFacePlane,isOpenProfile,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
+import {featureValue,isFacePlane,isOpenProfile,pointPatternSettings,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchFaceFrame,SketchPlane} from './features.js';
 import {faceSketchBehind} from './exact-feature.js';
 import {resolveFaceSketchFrame} from './face-edges.js';
@@ -494,46 +494,68 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  if(name==='pattern'){
-  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright].');
+  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright] | pattern ["name"|id] points <"sketch"> <all|point-id|X,Y> … .');
   let i=0;
-  const source=tokens[0]&&!isWord(tokens[0],'linear','circular','path')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
-  if(isWord(tokens[i],'path')){
-   const label=tokens[i+1]?.value,all=Object.values(doc.sketches??{});if(!label)throw new Error(usage);
-   const matches=doc.sketches?.[label]?[doc.sketches[label]]:all.filter(s=>s.name===label);if(matches.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
-   const settings:PathPatternSettings={mode:'path',path:matches[0].id,count:scalar(tokens[i+2],usage)},words:string[]=[];
-   for(i+=3;i<tokens.length;i++){
-    if(isWord(tokens[i],'spacing')||isWord(tokens[i],'start')){const key=tokens[i].value.toLowerCase() as 'spacing'|'start';settings[key]=scalar(tokens[++i],usage);words.push(key,formatScalar(settings[key]!));}
-    else if(isWord(tokens[i],'reverse')){settings.reverse=true;words.push('reverse');}
-    else if(isWord(tokens[i],'upright')){settings.fixed=true;words.push('upright');}
-    else throw new Error(usage);
+  const source=tokens[0]&&!isWord(tokens[0],'linear','circular','path','points')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
+  if(isWord(tokens[i],'path','points')){
+   const mode=isWord(tokens[i],'points')?'points':'path',label=tokens[i+1]?.value,all=Object.values(doc.sketches??{});
+   if(!label)throw new Error(usage);
+   const matches=all.filter(sketch=>sketch.id===label),named=matches.length?matches:all.filter(sketch=>sketch.name===label);
+   if(named.length!==1)throw new Error(t`Choose one existing sketch ID or unique name: ${label}`);
+   const sketch=named[0],sketchId=sketch.id,words:string[]=[];
+   let settings:PathPatternSettings|ReturnType<typeof pointPatternSettings>;
+   if(mode==='points'){
+    if(sketch.profile.kind!=='drawing')throw new Error(t('Choose a drawn sketch for the copies'));
+    const points=sketch.profile.points,refs=tokens.slice(i+2);
+    const selected=refs.length===1&&isWord(refs[0],'all')?Object.keys(points):refs.map(ref=>{
+     if(Object.hasOwn(points,ref.value))return ref.value;
+     const coords=ref.value.split(',').map(part=>part.trim()),pos=coords.map(Number);
+     const found=coords.length===2&&coords.every(Boolean)?Object.entries(points).filter(([,at])=>Math.hypot(at[0]-pos[0],at[1]-pos[1])<=.002):[];
+     if(found.length!==1)throw new Error(t`Choose one sketch point ID or unique X,Y position: ${ref.value}`);
+     return found[0][0];
+    });
+    if(new Set(selected).size!==selected.length)throw new Error(t('Choose each sketch point only once'));
+    settings=pointPatternSettings(sketchId,selected);
+    words.push(...selected.map(quote));
+   }else{
+    settings={mode:'path',path:sketchId,count:scalar(tokens[i+2],usage)};
+    words.push(formatScalar(settings.count));
+    for(i+=3;i<tokens.length;i++){
+     if(isWord(tokens[i],'spacing')||isWord(tokens[i],'start')){const key=tokens[i].value.toLowerCase() as 'spacing'|'start';settings[key]=scalar(tokens[++i],usage);words.push(key,formatScalar(settings[key]!));}
+     else if(isWord(tokens[i],'reverse')){settings.reverse=true;words.push('reverse');}
+     else if(isWord(tokens[i],'upright')){settings.fixed=true;words.push('upright');}
+     else throw new Error(usage);
+    }
    }
-   const pathSketch=matches[0];
-   if(isFacePlane(pathSketch.plane)&&pathSketch.plane.at)throw new Error(t('A sketch on a curved face cannot be used as a path.'));
-   const needsFaceFrame=isFacePlane(pathSketch.plane)&&(!pathSketch.plane.frame||faceSketchBehind(doc,pathSketch.id));
-   const invocation=invocationOf('pattern',[quote(source),'path',quote(settings.path),formatScalar(settings.count),...words]);
+   if(isFacePlane(sketch.plane)&&sketch.plane.at)throw new Error(mode==='path'?t('A sketch on a curved face cannot be used as a path.'):t('Sketch-point patterns require a flat sketch'));
+   const needsFaceFrame=isFacePlane(sketch.plane)&&(!sketch.plane.frame||faceSketchBehind(doc,sketchId));
+   const invocation=invocationOf('pattern',[quote(source),mode,quote(sketchId),...words]);
+   const summary=(target:CadSession,id:string)=>{
+    const sourceName=target.state.document.nodes[source]?.name??source,output=target.state.document.nodes[id].name;
+    return settings.mode==='path'?t`Patterned ${sourceName} along ${sketch.name} (${String(settings.count)} instances): ${output}.`
+     :t`Patterned ${sourceName} at ${settings.points.length} points of ${sketch.name}: ${output}.`;
+   };
    if(needsFaceFrame){
     return {invocation,edits:true,async:true,async run(target,_host,signal,record,exact){
      if(!exact)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
-     const revision=target.state.revision,{frame,kernel}=await resolveFaceSketchFrame(target.state.document,exact,settings.path,signal);
+     const revision=target.state.revision,{frame,kernel}=await resolveFaceSketchFrame(target.state.document,exact,sketchId,signal);
      if(target.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
-     const now=target.state.document,cur=now.sketches![settings.path],trial:CadDocument={...now,sketches:{...now.sketches,[settings.path]:{...cur,plane:{...(cur.plane as Extract<typeof cur.plane,{face:string}>),frame}}}};
+     const now=target.state.document,cur=now.sketches![sketchId],trial:CadDocument={...now,sketches:{...now.sketches,[sketchId]:{...cur,plane:{...(cur.plane as Extract<typeof cur.plane,{face:string}>),frame}}}};
      check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},trial));
-     const frames=new Map<string,SketchFaceFrame>([[settings.path,frame]]);
+     const frames=new Map<string,SketchFaceFrame>([[sketchId,frame]]);
      const commit=()=>target.withKernel(kernel,()=>target.patternBody(source,settings,frames));
-     const id=record?record(invocation,commit):commit(),sourceName=now.nodes[source]?.name??source;
-     return t`Patterned ${sourceName} along ${cur.name} (${String(settings.count)} instances): ${target.state.document.nodes[id].name}.`;
+     return summary(target,record?record(invocation,commit):commit());
     }};
    }
    check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
    return {invocation,edits:true,run(target){
-    const {nodes,sketches}=target.state.document,sourceName=nodes[source]?.name??source,along=sketches![settings.path].name,id=target.patternBody(source,settings);
-    return t`Patterned ${sourceName} along ${along} (${String(settings.count)} instances): ${target.state.document.nodes[id].name}.`;
+    return summary(target,target.patternBody(source,settings));
    }};
   }
   const mode=tokens[i++]?.value.toLowerCase(),axisWord=tokens[i++]?.value.toUpperCase();
   if(mode!=='linear'&&mode!=='circular'||axisWord!=='X'&&axisWord!=='Y'&&axisWord!=='Z')throw new Error(usage);
   const axis=axisWord as 'X'|'Y'|'Z',count=scalar(tokens[i++],usage);
-  let settings:Exclude<PatternSettings,{mode:'path'}>;
+  let settings:Extract<PatternSettings,{mode:'linear'|'circular'}>;
   if(mode==='linear'){
    settings={axis,count,mode:'linear',spacing:scalar(tokens[i++],usage)};
    if(isWord(tokens[i],'grid')){

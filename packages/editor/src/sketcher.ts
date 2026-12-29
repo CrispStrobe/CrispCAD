@@ -47,7 +47,7 @@ export interface SketcherOptions {
  /** Reads a DXF or SVG as a sketch. */
  read?(file:File):Promise<SketchProfile>;
 }
-export type SketcherTool='select'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
+export type SketcherTool='select'|'point'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
 type P=readonly [number,number];
 interface Field {key:string;sign:string;label:string;unit:'mm'|'°'|''|'text';min?:number}
 interface Made {next?:string;after?:string;closed?:boolean;/** The maker that was made. */made?:string;values:Record<string,number>}
@@ -133,7 +133,7 @@ export function mountSketcher(options:SketcherOptions){
  if(options.solid)act('solid',options.solid.icon,options.solid.label,()=>finish(true));
  act('save','Save sketch',t('Save the sketch'),()=>finish(false));act('close','Close',t('Leave without a change'),()=>leave());
  const variants:[string,[SketcherTool,string,string][]][]=[
-  ['select',[['select','Select',t('Select and drag')]]],['line',[['line','Draw line',t('Line (L); A: arc')]]],['arc',[['arc','Draw arc',t('Arc (A)')]]],['curve',[['curve','Draw curve',t('Curve through points')]]],
+  ['select',[['select','Select',t('Select and drag')]]],['point',[['point','Draw point',t('Draw point')]]],['line',[['line','Draw line',t('Line (L); A: arc')]]],['arc',[['arc','Draw arc',t('Arc (A)')]]],['curve',[['curve','Draw curve',t('Curve through points')]]],
   ['rectangle',[['rectangle','Draw rectangle',t('Rectangle (R)')],['middle-rectangle','Draw rectangle from middle',t('Rectangle from its middle')]]],
   ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')]]],['text',[['text','Draw text',t('Text')]]],
   ['fillet',[['fillet','Round edges',t('Round corners')],['chamfer','Bevel edges',t('Bevel corners')]]],['trim',[['trim','Trim lines',t('Trim (T)')]]],['offset',[['offset','Offset lines',t('Offset (O)')]]],
@@ -255,6 +255,7 @@ export function mountSketcher(options:SketcherOptions){
  function make(d:SketchDraft,place:DrawnPlace,raw:P):Made|undefined{
   const known=new Set(d.curves.map(c=>c.id)),[a,b]=placed,values:Record<string,number>={},result=(made:Partial<Made>={}):Made=>{helped(d,known);return {values,...made};};
   const turnedWays=(line:string,from:string,to:string,way=place.way)=>{if(!way)return;if('to' in way){if(d.curves.some(c=>c.id===way.to))d.rule({kind:way.kind,a:way.to,b:line});}else d.rule({kind:way.kind,a:from,b:to});};
+  if(tool==='point'){placePoint(d,place);return result();}
   if(tool==='line'&&a){
    const l=given('l'),angle=given('a');let at=place.at,at1=place;
    if(l||angle){const dir=angle?[Math.cos(angle.v*Math.PI/180),Math.sin(angle.v*Math.PI/180)] as SketchPoint:unit(a.at,place.at),long=l?l.v:Math.max(.01,dist(a.at,place.at));at=[a.at[0]+dir[0]*long,a.at[1]+dir[1]*long];at1={at,label:'',guides:place.guides,...(angle?angle.v%180===0?{way:{kind:'horizontal'}}:angle.v%90===0?{way:{kind:'vertical'}}:{}:place.way?{way:place.way}:{})};}
@@ -320,7 +321,7 @@ export function mountSketcher(options:SketcherOptions){
   return undefined;
  }
  /** How many clicks a tool takes before its last one. */
- const clicks:Partial<Record<SketcherTool,number>>={line:1,rectangle:1,'middle-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
+ const clicks:Partial<Record<SketcherTool,number>>={point:0,line:1,rectangle:1,'middle-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
  function reset(){placed=[];after=undefined;chainStart=undefined;typed.clear();offsetChain=[];picked={points:[],curves:[]};along=undefined;editing=undefined;remaking=undefined;}
  function setTool(next:SketcherTool){
   // An arc goes on from the line that was just drawn, and the other way round.
@@ -339,6 +340,7 @@ export function mountSketcher(options:SketcherOptions){
  /** Takes the place under the pointer as the tool's next click. */
  function advance(place:DrawnPlace,raw:P){
   flyout.hidden=true;
+  if(tool==='point'&&place.point)return;
   if(tool==='curve'){const first=placed[0];placed.push(place);if(first&&placed.length>3&&dist(first.at,place.at)<.005)commit(place,raw);else changed();return;}
   if(tool==='arc'){if(!placed.length){placed=[place];after=place.point?base.curves.find(c=>!c.construction&&c.kind!=='circle'&&drawnCurvePoints(c).includes(place.point!))?.id:undefined;if(after&&new SketchDraft(base).at(place.point!).length!==1)after=undefined;chainStart=place.point;changed();return;}
    if(!after&&placed.length===1){const l=given('l'),u=unit(placed[0].at,place.at);if(l)place={at:[placed[0].at[0]+u[0]*l.v,placed[0].at[1]+u[1]*l.v],label:'',guides:[]};if(dist(placed[0].at,place.at)<.005)return;placed.push(place);typed.clear();changed();return;}commit(place,raw);return;}
@@ -412,7 +414,7 @@ export function mountSketcher(options:SketcherOptions){
    else if(c&&selected.has(c.id)&&curvesSelected().length>1)grab={...base1,what:'move',moving:movable(curvesSelected())};
    else if(c)grab={...base1,what:c.kind==='circle'?'radius':c.kind==='arc'?'bend':'move',moving:new Set(drawnCurvePoints(c))};
    else grab={...base1,what:'box'};
-  }else grab={...base1,what:tool==='trim'?'trim':clicks[tool]||tool==='arc'?'draw':'tap'};
+  }else grab={...base1,what:tool==='trim'?'trim':clicks[tool]!==undefined||tool==='arc'?'draw':'tap'};
   draw();
  }
  /** The pointer may move several times between two pictures: only the last place counts, except for the trail that Trim cuts along. */
@@ -589,7 +591,7 @@ export function mountSketcher(options:SketcherOptions){
   }
   // Without a pointer: arrow keys move the point that Space places.
   if(event.key.startsWith('Arrow')&&tool!=='select'&&!(from instanceof HTMLButtonElement)){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],at=cursor?.place.at??[0,0],raw:SketchPoint=cursor?[at[0]+by[0],at[1]+by[1]]:[0,0];cursor={raw,place:place(raw,true)};hover=under(raw).point??under(raw).curve;draw();return;}
-  if(event.key===' '&&tool!=='select'&&cursor&&!(from instanceof HTMLButtonElement)){take();if(clicks[tool]||tool==='arc')advance(cursor.place,cursor.raw);else if(tool==='trim'){const at=under(cursor.raw).curve;if(at)apply(d=>d.trim(at,cursor!.raw,beside.curves.length?faceCutters(d):[]));}else tapped({id:-1,touch:false,x:0,y:0,from:cursor.raw,moved:false,...under(cursor.raw),start:base,key:'',moving:new Set(),what:'tap'},event.shiftKey);return;}
+  if(event.key===' '&&tool!=='select'&&cursor&&!(from instanceof HTMLButtonElement)){take();if(clicks[tool]!==undefined||tool==='arc')advance(cursor.place,cursor.raw);else if(tool==='trim'){const at=under(cursor.raw).curve;if(at)apply(d=>d.trim(at,cursor!.raw,beside.curves.length?faceCutters(d):[]));}else tapped({id:-1,touch:false,x:0,y:0,from:cursor.raw,moved:false,...under(cursor.raw),start:base,key:'',moving:new Set(),what:'tap'},event.shiftKey);return;}
   if(event.key.startsWith('Arrow')&&selected.size&&tool==='select'){take();const s=event.shiftKey?step()/5:step(),by=({ArrowLeft:[-s,0],ArrowRight:[s,0],ArrowUp:[0,s],ArrowDown:[0,-s]} as Record<string,[number,number]>)[event.key],ids=new Set([...pointsSelected().filter(id=>!makerOf(base,id)),...movable(curvesSelected())]);void nudge(ids,by);return;}
   const run=letters[event.key.toLowerCase()];if(run&&!event.altKey){take();run();}
  }
@@ -667,8 +669,8 @@ export function mountSketcher(options:SketcherOptions){
   if(tool==='curve')for(const q of placed)add('point-on',dot(q.at,4));
   if(tool==='transform'&&curvesSelected().length){const h=handles(),[turn,a,b,c,e]=h;if(a){add('box',path([a.about,e.grip,b.about,c.grip],true)+path([[turn.about[0],a.grip[1]],turn.grip]));for(const k of h)add('point-on',dot(k.grip,k.kind==='turn'?6:5));}}
   if(grab?.what==='box'&&grab.moved&&grab.to){const a=grab.from,b=grab.to;add('box',path([a,[b[0],a[1]],b,[a[0],b[1]]],true));}
-  const place1=cursor?.place;for(const g of place1&&(placed.length||grab?.what==='move'||clicks[tool]||tool==='arc'||tool==='curve')?place1.guides:[])add('guide',path(g));
-  if(place1&&(tool!=='select')&&(clicks[tool]||tool==='arc'||tool==='curve')&&!grab)add('new',dot(place1.at,3));
+  const place1=cursor?.place;for(const g of place1&&(placed.length||grab?.what==='move'||clicks[tool]!==undefined||tool==='arc'||tool==='curve')?place1.guides:[])add('guide',path(g));
+  if(place1&&(tool!=='select')&&(clicks[tool]!==undefined||tool==='arc'||tool==='curve')&&!grab)add('new',dot(place1.at,3));
   // Sizes.
   const groups=new Map<string,DrawnRule>();for(const rule of base.rules??[])if('value' in rule&&!groups.has(drawnRuleGroup(rule.id)))groups.set(drawnRuleGroup(rule.id),rule);
   const put=(e:HTMLElement,at:P)=>{const s=project(at);e.hidden=!s;if(s){e.style.left=`${s[0].toFixed(1)}px`;e.style.top=`${s[1].toFixed(1)}px`;}};
@@ -696,7 +698,7 @@ export function mountSketcher(options:SketcherOptions){
   const candidate=tool==='size'&&!editing?measured():undefined;if(candidate){const lines=sizeLines({id:'new',...candidate} as DrawnRule,base);for(const l of lines?.lines??[])add('new',path(l));}
   for(const [name,e] of Object.entries(paths)){const d=parts[name]??'';if((drawn.get(name)??'')!==d){e.setAttribute('d',d);drawn.set(name,d);}}
   // The word for what the pointer met.
-  const word=place1?.label&&(placed.length||grab?.what==='move'||grab?.what==='handle'||clicks[tool]||tool==='arc')?place1.label:'';note.textContent=word;note.hidden=!word;if(word&&place1){const s=project(place1.at);if(s){note.style.left=`${s[0]+14}px`;note.style.top=`${s[1]-30}px`;}}
+  const word=place1?.label&&(placed.length||grab?.what==='move'||grab?.what==='handle'||clicks[tool]!==undefined||tool==='arc')?place1.label:'';note.textContent=word;note.hidden=!word;if(word&&place1){const s=project(place1.at);if(s){note.style.left=`${s[0]+14}px`;note.style.top=`${s[1]-30}px`;}}
   drawLive(candidate);
  }
  const makerNow=():Record<string,number|string>=>{const m=maker();return !m?{}:m.kind==='rows'?{n:m.count,x:m.across,m:m.rows??1,y:m.up??m.across}:m.kind==='round'?{n:m.count,a:m.angle}:m.kind==='text'?{t:m.text,s:m.size,a:m.angle}:{};};
@@ -728,8 +730,9 @@ export function mountSketcher(options:SketcherOptions){
  function changed(){
   if(ended)return;const group=groupOf.get(tool);for(const [key,b] of buttons)if(groupOf.has(key as SketcherTool)||key==='use')b.setAttribute('aria-pressed',String(key===(group??tool)));
   buttons.get('helper')!.setAttribute('aria-pressed',String(tool!=='select'&&helper||tool==='select'&&curvesSelected().length>0&&base.curves.filter(c=>selected.has(c.id)).every(c=>c.construction)));
-  buttons.get('plane')?.toggleAttribute('hidden',base.curves.length>0);
-  const closed=chosen().length>0;buttons.get('solid')?.setAttribute('aria-disabled',String(!closed));buttons.get('save')!.setAttribute('aria-disabled',String(!base.curves.length));
+  const hasDrawing=Object.keys(base.points).length>0;
+  buttons.get('plane')?.toggleAttribute('hidden',hasDrawing);
+  const closed=chosen().length>0;buttons.get('solid')?.setAttribute('aria-disabled',String(!closed));buttons.get('save')!.setAttribute('aria-disabled',String(!hasDrawing));
   // What can be done with what is chosen.
   const points=pointsSelected(),curves=curvesSelected(),items:HTMLElement[]=[],draft=new SketchDraft(base);
   if(tool==='select'&&selected.size){
@@ -751,7 +754,7 @@ export function mountSketcher(options:SketcherOptions){
   const now=arrangeDrawing(d);d.areas=on.map(a=>{const i=now.areas.findIndex(b=>insideDrawnRegion(a.at,b)),b=now.areas[i];return b?{at:b.at,curves:b.curves}:{at:a.at,curves:a.curves.map(id=>names.get(id)??id).sort()};});return d.profile;
  }
  function finish(solid:boolean){
-  if(ended)return;if(placed.length)reset();if(!base.curves.length){say(t('Draw something first.'));return;}
+  if(ended)return;if(placed.length)reset();if(!Object.keys(base.points).length){say(t('Draw something first.'));return;}
   if(solid&&!chosen().length){const {own}=areas();say(own.areas.length||areas().all.areas.length?t('Click the area to use.'):t('Nothing is closed yet: join the lines so that they go round an area.'));return;}
   // Wait for the solver, so that what is saved holds.
   void (async()=>{const mine=epoch;await solver.solve(base).catch(()=>undefined);if(ended||mine!==epoch&&grab)return;const profile=result();end();options.done({name:options.name,profile},solid);})();

@@ -12,7 +12,7 @@ import {domeFace} from './dome-faces.js';
 import {halfSpace,hasSplitFaces,keepPieces,offsetPieces,pieceFaces,splitFaceName,splitFaces,wholeFace} from './split-faces.js';
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline,bodyUsesSketch,facePathBody,faceSketchFrame,flatFaceOf,isFacePlane,ownPlacement,placeFaceFrame,placementAfter,placementBack,relativeBodyPlacement,sweepSource,upToFaceBody} from '@brickwright/cad-core';
+import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,patternSketchId,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline,bodyUsesSketch,facePathBody,faceSketchFrame,flatFaceOf,isFacePlane,ownPlacement,placeFaceFrame,placementAfter,placementBack,relativeBodyPlacement,sweepSource,upToFaceBody} from '@brickwright/cad-core';
 import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,FaceFrame,FaceOnBody,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
@@ -416,20 +416,20 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
    }
    case 'pattern':{
     if(node.suppressed){solid=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks);break;}
-    const pathSketch=node.pattern.mode==='path'?doc.sketches?.[node.pattern.path]:undefined;
+    const sketchId=patternSketchId(node.pattern),pathSketch=sketchId?doc.sketches?.[sketchId]:undefined;
     const liveFrame=pathSketch&&isFacePlane(pathSketch.plane)?liveFacePathFrame(k,doc,id,pathSketch,body=>lowerNode(k,doc,body,bodyId,cache,limits,true,breps,notes,checks)):undefined;
-    const pattern=evaluatePattern(node,doc,liveFrame),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=[source];
+    const pattern=evaluatePattern(node,doc,liveFrame),source=lowerNode(k,doc,node.source,bodyId,cache,limits,named,breps,notes,checks),copies=pattern.mode==='points'?pattern.copies.map(({offset})=>k.translate(source,offset)):[source];
     if(pattern.mode==='path'){
      for(const {axis,angle,from,to} of pattern.moves){const by=to.map((v,i)=>v-from[i]) as [number,number,number],turned=angle?k.rotate(source,axis,angle,from):source;copies.push(k.translate(turned,by));}
     }else if(pattern.mode==='linear'){
      for(const {offset} of pattern.copies.slice(1))copies.push(k.translate(source,offset));
-    }else{
+    }else if(pattern.mode==='circular'){
      const step=pattern.sweep/(Math.abs(pattern.sweep)===360?pattern.count:pattern.count-1),axis:[number,number,number]=[0,0,0];
      axis[pattern.axis]=1;
      for(let i=1;i<pattern.count;i++)copies.push(k.rotate(source,axis,i*step,pattern.center));
     }
     // Copies share their source's face names; each copy's faces get their own.
-    if(named)copies.forEach((copy,i)=>{copies[i]=nameCopyFaces(k,copy,id,pattern.mode==='linear'?pattern.copies[i].index:i);});
+    if(named)copies.forEach((copy,i)=>{copies[i]=nameCopyFaces(k,copy,id,pattern.mode==='linear'||pattern.mode==='points'?pattern.copies[i].index:i);});
     solid=k.union(copies[0],...copies.slice(1));notes.unsteady=true;
     break;
    }

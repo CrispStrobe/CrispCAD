@@ -37,6 +37,8 @@ import type {CadDocument} from './document.js';
 
 /** A fixed row width keeps existing B-rep face names when the column count changes. */
 export const PATTERN_GRID_ROW_STRIDE=64;
+/** Point slots have their own range so a linear or circular copy cannot acquire a point face name. */
+export const PATTERN_POINT_COPY_BASE=4096;
 
 /** The first document version whose exact features may select edges by reference. */
 export const EXACT_EDGE_REFERENCE_DOCUMENT_VERSION=44;
@@ -326,6 +328,9 @@ export function describeFaceName(doc:CadDocument,name:string):string{
   }
   const copyLabels=copies.map(({pattern,copy})=>{
    const node=doc.nodes[pattern],name=node?.name??pattern;
+   if(node?.kind==='pattern'&&node.pattern.mode==='points'){
+    const point=node.pattern.points[copy-PATTERN_POINT_COPY_BASE];if(point!==null&&point!==undefined)return t`point ${point} of ${name}`;
+   }
    if(node?.kind==='pattern'&&node.pattern.mode==='linear'&&node.pattern.axis2!==undefined){
     const row=Math.floor(copy/PATTERN_GRID_ROW_STRIDE)+1,column=copy%PATTERN_GRID_ROW_STRIDE+1;
     return t`row ${row}, column ${column} of ${name}`;

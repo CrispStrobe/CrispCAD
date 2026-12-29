@@ -43,9 +43,10 @@ export interface DrawHost {
  record?:<T>(invocation:string,commit:()=>T)=>T;
 }
 export interface DrawOutput {output:string;edited:boolean;invocation:string;id?:string}
-const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
+const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: point|move-point|line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
+ point:'point X,Y …','move-point':'move-point <point> X,Y',
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
  slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
  rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y … [of "body"]',
@@ -93,6 +94,7 @@ export function describeDrawing(sketch:Pick<PlanarSketch,'name'|'id'|'plane'>,p:
  const rules=(p.rules??[]).filter(r=>{const g=drawnRuleGroup(r.id);if(seen.has(g))return false;seen.add(g);return true;});
  const list=(title:string,lines:string[])=>lines.length?[title,...lines.slice(0,200).map(l=>'  '+l),...(lines.length>200?[`  … ${lines.length-200}`]:[])]:[];
  return [t`${sketch.name} (${sketch.id}) on ${where}: ${p.curves.length} curves, ${regions.length} closed areas, ${ends.length} open ends`,
+  ...list(t('Points'),Object.entries(p.points).map(([id,at])=>`${id}  ${spot(at)}`)),
   ...list(t('Lines'),own.map(c=>`${c.id}  ${describeCurve(p,c)}`)),
   ...list(t('Patterns, curves, text and edges'),(p.made??[]).map(m=>`${m.id}  ${describeMaker(p,m)}`)),
   ...list(t('Sizes and rules'),rules.map(r=>{const parts=drawnRuleParts(r);return `${drawnRuleGroup(r.id)}  ${r.kind} ${[...parts.points.map(name),...parts.curves].join(' ')}${'value' in r?` = ${r.value}`:''}`;})),
@@ -195,6 +197,8 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
    const back=textRunsBack(draft,along,at),point=known??placePoint(draft,{at,on:[near.c.id],label:'',guides:[]});return {along,at:point,back};
   };
   switch(name){
+   case 'point':{if(!words.length)throw wrong();for(const at of words.map(place))draft.point(at);return;}
+   case 'move-point':{exactly(2);draft.points[point(words[0])]=place(words[1]);return;}
    case 'line':{const close=flag('close'),helper=flag('helper');if(words.length<(close?3:2))throw wrong();const ids=words.map(w=>draft.point(place(w)));if(close)ids.push(ids[0]);ids.slice(1).forEach((id,i)=>{if(id!==ids[i])draft.line(ids[i],id,helper);});return;}
    case 'arc':{exactly(3);const [a,m,b]=words.map(place),l=dist(a,b);if(l<.01)throw new Error(t('An arc needs two different ends.'));const cross=(b[0]-a[0])*(m[1]-a[1])-(b[1]-a[1])*(m[0]-a[0]);if(Math.abs(cross)/l<1e-4)throw new Error(t('The three places of an arc lie on one line.'));
     // The angle at the point between, seen from both ends, is half of what the arc leaves out.

@@ -774,6 +774,19 @@ copy number is the zero-based row times 64 plus the zero-based column.
 The original row retains the same copy numbers as a one-axis pattern.
 Undo restores the earlier document and schema version.
 
+**Version 116 adds body patterns at sketch points.** The pattern stores
+`{mode:'points', sketch, points}` with the drawn sketch ID and the selected
+point IDs. It places 2 to 64 instances. Each instance puts the seed body's
+origin on its point and keeps the seed's rotation and scale. The pattern's
+own transform then applies to the whole result. Drawings on principal
+planes, datum planes and flat faces can drive the pattern.
+
+Moving a selected point moves its copy. A deleted point must be deselected
+before the sketch can be saved. A pattern edit leaves a `null` slot when it
+drops a point and appends any new points. Exact faces use the slot index
+with a reserved offset of 4096. Surviving faces keep their names as other
+points are changed. Undo restores the previous document and schema version.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

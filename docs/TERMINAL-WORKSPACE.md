@@ -141,12 +141,23 @@ quoted parameter expression (`"width / 2"`), as in the dialogs.
 | `delete`, `duplicate` | bodies (default: the selection) | Delete / Duplicate |
 | `drop` | bodies (default: the selection); moves each so its lowest point rests on Z = 0, from the evaluated bounds (needs a host with geometry: the editor, MCP, the CLI) | Transform selection |
 | `mirror` | optional body (default: the one selected body); plane `yz`, `xz` or `xy`; offset (mm, default 0) | Mirror body |
-| `pattern` | optional body; `linear <x\|y\|z> <count> <spacing> [grid <axis> <count> <spacing>]` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0) | Pattern body |
+| `pattern` | optional body; `linear <x\|y\|z> <count> <spacing> [grid <axis> <count> <spacing>]` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0), or `points <"sketch"> <all\|point-id\|X,Y> …` | Pattern body |
 | `revolve` | closed sketch ID or unique name; angle (default 360); `axis <offset>` (default: automatic) | Revolve sketch |
 | `rename` | optional body; new name | Edit object |
 | `color` (`colour`) | bodies (default: the selection); `#rrggbb` (one Undo step per body, as the colour swatch) | Edit object |
 | `material` | bodies (default: the selection); `plastic`, `wood`, `steel`, `rubber`, `ice` or `foam` | Change physics material |
 | `param` (`parameter`) | none: list the parameters; `<name> <expression> [mm\|deg\|scalar]` sets one (unit default: its current unit, else mm); `delete <name>` | Edit parameters |
+
+```text
+draw-sketch new "Layout" : point 10,0 30,12 16,26
+pattern "Pin" points "Layout" all
+draw-sketch "Layout" move-point 30,12 40,12
+```
+
+A point pattern places the seed origin at each chosen sketch point. Use
+`all` for the whole layout or pass point IDs or sketch-local `X,Y` positions.
+`draw-sketch show "Layout"` lists the point IDs. The copies follow point
+positions when the sketch is edited.
 
 Values are checked before the commit as the dialog's preview checks them (pattern count 2–64,
 sweep 0.1–360°, revolved profiles on one side of the axis, parameter cycles and unknown names).

@@ -26,7 +26,7 @@ import type {MeetingCurve} from './space-curve.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {exactBodyKey} from './exact-body.js';
-import {evaluateDatumPlane,featureValue,FeatureEvaluationError,isDatumPlane,isFacePlane} from './features.js';
+import {evaluateDatumPlane,evaluatePattern,featureValue,FeatureEvaluationError,isDatumPlane,isFacePlane} from './features.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import {evaluateParameters} from './parameters.js';
 import type {CadDocument,SolidNode,Vec3} from './document.js';
@@ -421,6 +421,10 @@ function subtreeOf(doc:CadDocument,whole=false){
   if(n.kind==='loft'){for(const key of ['display','sections','guides','start','end'])delete entry[key];entry.loft=loftKey(doc,key);}
   // A pattern along a line is known by that line where it lies.
   if(n.kind==='pattern'&&n.pattern.mode==='path'){const line=doc.sketches?.[n.pattern.path];let path:unknown=null;try{if(line)path=sketchPath(doc,line,undefined,key).path;}catch{/* Told when it is built. */}entry.pattern={...n.pattern,path,...(line&&sketchBehind(doc,line.id)?{behind:true}:{})};}
+  if(n.kind==='pattern'&&n.pattern.mode==='points'){
+   let positions:unknown=null;try{positions=evaluatePattern(n,doc);}catch{/* Told when it is built. */}
+   entry.pattern={...n.pattern,positions,...(sketchBehind(doc,n.pattern.sketch)?{behind:true}:{})};
+  }
   if(n.kind==='exact-feature'&&n.others)entry.others=n.others.map(k=>visit(k));
   if(n.kind==='boolean')entry.inputs=n.inputs.map(k=>visit(k));
   if(n.kind==='mirror'||n.kind==='split'||n.kind==='rib'||n.kind==='pattern'||n.kind==='exact-feature')entry.source=visit(n.source);

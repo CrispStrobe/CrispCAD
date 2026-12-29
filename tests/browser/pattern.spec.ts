@@ -168,3 +168,81 @@ test('pattern a body on two axes, save the grid and Undo once',async({page,hasTo
  await expect(page.getByTestId('object-name')).toHaveCount(1);
  await expect(block).toBeVisible();
 });
+
+test('place a body at sketch points, edit the copy slots and Undo',async({page,hasTouch},info)=>{
+ test.setTimeout(120_000);
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
+ let sketchId:string;
+ await openModel(page,s=>{
+  s.add({kind:'box',size:[4,6,8]},{name:'Bracket',transform:{position:[9,7,5],rotation:[0,0,20],scale:[1,1,1]}});
+  s.addSketch({kind:'drawing',id:'other',points:{e:[0,0],f:[20,20]},curves:[]},{name:'Other points'});
+  sketchId=s.addSketch({kind:'drawing',id:'layout',points:{a:[10,11],b:[30,2],c:[60,14]},curves:[]},{name:'Mounting layout'});
+ });
+ await press(page.getByTestId('object-name').filter({hasText:/^Bracket$/}));
+ const editMenu=page.locator('summary[aria-label="Edit menu"]');
+ await press(editMenu);
+ await press(editMenu.locator('..').getByRole('button',{name:'Pattern',exact:true}));
+ const creating=page.getByRole('region',{name:'Pattern body',exact:true});
+ const mode=(tool:typeof creating)=>tool.getByRole('combobox',{name:'Pattern type',exact:true});
+ const point=(tool:typeof creating,name:string)=>tool.getByRole('checkbox',{name,exact:true});
+ const apply=(tool:typeof creating)=>tool.getByRole('button',{name:'Apply',exact:true});
+
+ await mode(creating).selectOption('points');
+ const sketch=creating.getByRole('combobox',{name:'Sketch',exact:true});
+ await sketch.selectOption({label:'Mounting layout'});
+ await expect(creating).toContainText('Choose sketch points for the copies.');
+ await expect(apply(creating)).toBeDisabled();
+ await expect(creating.getByLabel('Total instances')).toBeHidden();
+ await expect(creating.locator('.tool-panel-value')).toBeHidden();
+ const b=point(creating,'b (30, 2)'),c=point(creating,'c (60, 14)');
+ const bRow=b.locator('..');
+ expect((await bRow.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await press(bRow);
+ await expect(b).toBeChecked();
+ await expect(creating).toContainText('Choose 2 to 64 sketch points for the copies');
+ await press(c.locator('..'));
+ await mode(creating).selectOption('linear');
+ await mode(creating).selectOption('points');
+ await expect(sketch.locator('option:checked')).toHaveText('Mounting layout');
+ await expect(b).toBeChecked();
+ await expect(c).toBeChecked();
+ await expect(creating).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await press(apply(creating));
+ await expect(creating).toBeHidden();
+ await ready(page);
+
+ const edit=page.getByRole('button',{name:'Edit pattern',exact:true});
+ await reveal(page,edit,'Properties');
+ await press(edit);
+ const editing=page.getByRole('region',{name:'Edit pattern',exact:true});
+ await expect(mode(editing)).toHaveValue('points');
+ const editedA=point(editing,'a (10, 11)'),editedB=point(editing,'b (30, 2)'),editedC=point(editing,'c (60, 14)');
+ await expect(editedB).toBeChecked();
+ await expect(editedC).toBeChecked();
+ await press(editedA.locator('..'));
+ await press(editedB.locator('..'));
+ await expect(editing).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await press(apply(editing));
+ await expect(editing).toBeHidden();
+ await ready(page);
+
+ const [download]=await Promise.all([
+  page.waitForEvent('download'),press(page.getByRole('button',{name:'Save project file',exact:true})),
+ ]);
+ const project=info.outputPath('sketch-points.bcad');
+ await download.saveAs(project);
+ const history=await readPortableHistory(await readFile(project));
+ const saved=history.readDocument(history.project.headId),node=saved.nodes[saved.roots[0]];
+ expect(saved.version).toBe(116);
+ if(node.kind!=='pattern')throw Error('Expected a retained sketch-point pattern');
+ expect(node.pattern).toEqual({mode:'points',sketch:sketchId!,points:[null,'c','a']});
+
+ await press(page.getByRole('button',{name:'Undo',exact:true}));
+ await ready(page);
+ await reveal(page,edit,'Properties');
+ await press(edit);
+ await expect(editedA).not.toBeChecked();
+ await expect(editedB).toBeChecked();
+ await expect(editedC).toBeChecked();
+ await press(editing.getByRole('button',{name:'Cancel',exact:true}));
+});

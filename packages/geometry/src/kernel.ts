@@ -537,7 +537,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         if(node.suppressed){solid=build(node.source);break;}
         const pattern=evaluatePattern(node,doc),source=build(node.source);
         if(source.numTri()*pattern.count>500000)throw new GeometryResourceLimitError(t('Pattern exceeds the 500000 input face limit'));
-        const copies=[source];
+        const copies=pattern.mode==='points'?pattern.copies.map(({offset})=>keep(source.translate(offset))):[source];
         if(pattern.mode==='path'){
           for(const move of pattern.moves){
             const {m,d}=moveMatrix(move);
@@ -545,7 +545,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
           }
         }else if(pattern.mode==='linear'){
           for(const {offset} of pattern.copies.slice(1))copies.push(keep(source.translate(offset)));
-        }else{
+        }else if(pattern.mode==='circular'){
           const step=pattern.sweep/(Math.abs(pattern.sweep)===360?pattern.count:pattern.count-1);
           const [x,y,z]=pattern.center;
           const centered=keep(source.translate([-x,-y,-z]));

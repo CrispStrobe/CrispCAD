@@ -6,7 +6,7 @@ import {EXTENDED_SKETCH_CONSTRAINTS_DOCUMENT_VERSION,needsExtendedSketchConstrai
 import {regionEdgeLengthsMatch} from './region-edge-lengths.js';
 import {checkDrawingVertexIds} from './drawing-sheet.js';
 import {isSketchPoint,sketchOutline,sketchPath} from './sketch-outline.js';
-import {sketchPath as sketchCurve} from './loft-sweep.js';
+import {sketchPath as sketchCurve,sketchPlaneFrame} from './loft-sweep.js';
 import {movesAlong} from './pattern-path.js';
 import {evaluateSketchRegion,positionRegionLoops,sketchOutlineProfiles} from './sketch-region.js';
 import {checkSketchDxfLayer,sketchDxfLayerFields} from './sketch-dxf-layer.js';
@@ -32,7 +32,7 @@ import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
 import {spaceHolds} from './space-rules.js';
 import {makerValues,mapMakerValues} from './sketch-made.js';
-import {isExactFaceName,PATTERN_GRID_ROW_STRIDE} from './exact-edge-references.js';
+import {isExactFaceName,PATTERN_GRID_ROW_STRIDE,PATTERN_POINT_COPY_BASE} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
 
@@ -122,7 +122,7 @@ export type LinearPatternSettings<T=FeatureScalar> = {
 };
 export type PatternSettings<T=FeatureScalar> = LinearPatternSettings<T>
   |{mode:'circular';axis:PatternAxis;count:T;center:[T,T];sweep:T}
-  |PathPatternSettings<T>;
+  |PathPatternSettings<T>|PointPatternSettings;
 export const hasPatternGrid=(settings:object):boolean=>'axis2' in settings||'count2' in settings||'spacing2' in settings;
 /** Copies along a line (document version 110): evenly over all of it, or `spacing` apart. */
 export type PathPatternSettings<T=FeatureScalar> = {
@@ -137,8 +137,26 @@ export type PathPatternSettings<T=FeatureScalar> = {
   /** Copies keep the direction of the first instead of turning with the line. */
   fixed?:true;
 };
+/** Each active point keeps its numeric copy identity, including through selection edits. */
+export type PointPatternSettings={mode:'points';sketch:string;points:(string|null)[]};
+const MAX_POINT_PATTERN_SLOTS=4096;
+
+export function pointPatternSettings(sketch:string,selected:readonly string[],previous?:PointPatternSettings):PointPatternSettings{
+  const kept=new Set(selected);
+  const points=(previous?.points??[]).map(id=>previous?.sketch===sketch&&id!==null&&kept.delete(id)?id:null);
+  return {mode:'points',sketch,points:[...points,...kept]};
+}
+export function patternSketchId(settings:PatternSettings):string|undefined{
+  return settings.mode==='path'?settings.path:settings.mode==='points'?settings.sketch:undefined;
+}
+export function mapPatternSketch(settings:PatternSettings,map:(id:string)=>string):PatternSettings{
+  if(settings.mode==='path')return {...settings,path:map(settings.path)};
+  if(settings.mode==='points')return {...settings,sketch:map(settings.sketch)};
+  return settings;
+}
 export interface PatternFeature {kind:'pattern';source:string;pattern:PatternSettings}
 export function mapPatternScalars<T,U>(settings:PatternSettings<T>,map:(value:T)=>U):PatternSettings<U>{
+  if(settings.mode==='points')return {...settings,points:[...settings.points]};
   if(settings.mode==='path'){const {spacing,start,...rest}=settings;return {...rest,count:map(settings.count),...(spacing===undefined?{}:{spacing:map(spacing)}),...(start===undefined?{}:{start:map(start)})};}
   const common={axis:settings.axis,count:map(settings.count)};
   if(settings.mode==='linear'){
@@ -151,6 +169,7 @@ export function mapPatternScalars<T,U>(settings:PatternSettings<T>,map:(value:T)
   return {...common,mode:'circular',center:[map(settings.center[0]),map(settings.center[1])],sweep:map(settings.sweep)};
 }
 export function patternExpressions(settings:PatternSettings):string[]{
+  if(settings.mode==='points')return [];
   const values=settings.mode==='path'?[settings.count,settings.spacing,settings.start]:settings.mode==='linear'?[settings.count,settings.spacing,settings.count2,settings.spacing2]:[settings.count,...settings.center,settings.sweep];
   return values.filter((value):value is string=>typeof value==='string');
 }
@@ -158,9 +177,34 @@ function checkPatternSpacing(spacing:number,count:number){
   if(Math.abs(spacing)<.01||Math.abs(spacing)*(count-1)>1000000)
     throw new Error(t('Use a spacing of at least 0.01 mm in either direction and a total span of at most 1000000 mm'));
 }
+function evaluatePointPattern(node:PatternFeature&{id:string},settings:PointPatternSettings,doc:CadDocument,faceFrame?:FaceFrame){
+  const sketch=typeof settings.sketch==='string'&&Object.hasOwn(doc.sketches??{},settings.sketch)?doc.sketches![settings.sketch]:undefined;
+  if(sketch?.profile.kind!=='drawing')throw new Error(t('Choose a drawn sketch for the copies'));
+  if(isFacePlane(sketch.plane)&&sketch.plane.at)throw new Error(t('Sketch-point patterns require a flat sketch'));
+  const slots=settings.points;
+  if(!Array.isArray(slots)||slots.length>MAX_POINT_PATTERN_SLOTS||!Object.keys(settings).every(key=>['mode','sketch','points'].includes(key)))
+    throw new Error(t('Invalid sketch-point pattern settings'));
+  const points=slots.filter(id=>id!==null);
+  if(points.length<2||points.length>64)throw new Error(t('Choose 2 to 64 sketch points for the copies'));
+  if(new Set(points).size!==points.length)throw new Error(t('Choose each sketch point only once'));
+  const {origin,u,v}=sketchPlaneFrame(doc,sketch.plane,faceFrame,node.id),source=doc.nodes[node.source].transform.position;
+  const copies:{index:number;offset:Vec3}[]=[];
+  for(const [index,id] of slots.entries()){
+    if(id===null)continue;
+    if(typeof id!=='string'||!Object.hasOwn(sketch.profile.points,id))throw new Error(t`Sketch point ${String(id)} is missing in ${sketch.name}`);
+    const [x,y]=sketch.profile.points[id];
+    const offset=origin.map((at,i)=>at+x*u[i]+y*v[i]-source[i]) as Vec3;
+    if(copies.some(copy=>Math.hypot(...offset.map((at,i)=>at-copy.offset[i]))<1e-6))
+      throw new Error(t('The chosen sketch points must have distinct positions'));
+    copies.push({index:PATTERN_POINT_COPY_BASE+index,offset});
+  }
+  return {mode:'points' as const,count:copies.length,copies};
+}
+
 export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument,faceFrame?:FaceFrame){
   try{
     const settings=node.pattern;
+    if(record(settings)&&settings.mode==='points')return evaluatePointPattern(node,settings,doc,faceFrame);
     if(record(settings)&&settings.mode==='path'){
       const {path,spacing,start,reverse,fixed}=settings,sketch=typeof path==='string'&&Object.hasOwn(doc.sketches??{},path)?doc.sketches![path]:undefined,count=featureValue(settings.count,doc,'scalar');
       if(!sketch)throw new Error(t('Choose a line for the copies'));

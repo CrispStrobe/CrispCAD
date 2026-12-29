@@ -172,7 +172,7 @@ export function faceLeafPlacement(doc:CadDocument,source:string,name:string):Aff
     const next=copies[copy];if(!next||next.pattern!==id)return undefined;
     const pattern=evaluatePattern(node,doc),i=next.copy;
     let step:Affine;
-    if(pattern.mode==='linear'){
+    if(pattern.mode==='linear'||pattern.mode==='points'){
      const instance=pattern.copies.find(copy=>copy.index===i);if(!instance)return undefined;
      step={m:IDENTITY.m,d:instance.offset};
     }else{

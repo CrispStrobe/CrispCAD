@@ -118,6 +118,8 @@ describe('patterns, pipes and sweeps along a line drawn on a face (v113)',()=>{
   const patternId=doc().roots.find(id=>doc().nodes[id].kind==='pattern')!;
   const pipeId=doc().roots.find(id=>doc().nodes[id].name==='Tube')!;
 
+  const firstPattern=both(session,patternId,1);
+  expect(firstPattern.bounds.max[0]-firstPattern.bounds.min[0]).toBeCloseTo(22,1);
   // Rigid move + 90° Z rotation of Base -> Tube and Pattern follow synchronously in BOTH kernels!
   session.update(base,{transform:{position:[30,15,25],rotation:[0,0,90],scale:[1,1,1]}});
   expect(behindPlaneSketches(doc())).toEqual([]);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=115;
+export const LATEST_DOCUMENT_VERSION=116;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -74,4 +74,6 @@ export const FACE_PATH_DOCUMENT_VERSION = 113 as const;
 export const UP_TO_FACE_DOCUMENT_VERSION = 114 as const;
 /** A linear body pattern can use a second axis, count and spacing. */
 export const GRID_PATTERN_DOCUMENT_VERSION = 115 as const;
+/** A body can repeat at identified points of a drawn sketch. */
+export const POINT_PATTERN_DOCUMENT_VERSION = 116 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

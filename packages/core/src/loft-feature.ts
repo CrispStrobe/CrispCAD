@@ -11,7 +11,7 @@ import {faceLeafPlacement,faceSketchBody,ownPlacement,placementAfter,placementAr
 import {leadsTo} from './instances.js';
 import type {ExactFeatureDisplay} from './exact-feature.js';
 import {sweepSketchIds} from './sweep-feature.js';
-import {isFacePlane,isOpenProfile,FeatureEvaluationError,evaluateSketch,featureValue,sketchExpressions} from './features.js';
+import {isFacePlane,isOpenProfile,FeatureEvaluationError,evaluateSketch,featureValue,patternSketchId,sketchExpressions} from './features.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import {geometrySignature} from './hash.js';
 import {t} from './i18n.js';
@@ -51,7 +51,7 @@ export function checkLoftShape(raw:Record<string,unknown>,version:number,hasSket
   scalar(raw.start)&&scalar(raw.end)&&(raw.straight===undefined||raw.straight===true)&&(raw.ring===undefined||raw.ring===true&&version>=RING_LOFT_DOCUMENT_VERSION)&&(raw.display===undefined||checkCodeDisplay(raw.display));
 }
 /** Every sketch a body is made from directly. */
-export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='code'?node.sweep?sweepSketchIds(node.sweep):[]:node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:node.kind==='pattern'?node.pattern?.mode==='path'?[node.pattern.path]:[]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
+export const nodeSketchIds=(node:SolidNode):string[]=>node.kind==='code'?node.sweep?sweepSketchIds(node.sweep):[]:node.kind==='loft'?[...node.sections.map(s=>s.sketchId),...(node.guides??[])]:node.kind==='pattern'?node.pattern?[patternSketchId(node.pattern)].filter((id):id is string=>id!==undefined):[]:'sketchId' in node&&node.sketchId?[node.sketchId]:[];
 /** The bodies whose faces a loft starts from, ends on or runs through. */
 export const loftBodies=(node:Pick<LoftInputs,'sections'>):string[]=>[...new Set(node.sections.flatMap(s=>s.on===undefined?[]:[s.on]))];
 /** The same loft with the bodies of its sketches on faces filled in. */

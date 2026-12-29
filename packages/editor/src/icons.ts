@@ -110,6 +110,7 @@ const paths: Record<string, string> = {
   Add: 'M12 5v14 M5 12h14',
   Remove: 'M5 12h14',
   // The sketcher (sketcher.ts).
+  'Draw point':'M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0 M3 12h3 M18 12h3 M12 3v3 M12 18v3',
   'Draw line':'M5 19 19 5 M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   'Draw arc':'M5 19A16 16 0 0 1 19 5 M3 19a2 2 0 1 0 4 0a2 2 0 1 0-4 0 M17 5a2 2 0 1 0 4 0a2 2 0 1 0-4 0',
   'Draw curve':'M3 17C6 5 10 5 12 12s6 7 9-5',

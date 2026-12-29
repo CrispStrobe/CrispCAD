@@ -37,6 +37,7 @@
   - **Mirror:** Pick the reflection plane (`XY`, `XZ`, `YZ`, or custom offset) and whether to keep the original.
   - **Pattern:** Choose **Linear** (count + spacing from centre to centre, or the gap between copies) or **Circular** (count + axis + total angle), or **Along a line**: the copies follow a sketch or a curve through space, evenly over all of it or at a distance, and turn with it if you like. They move along when the line changes.
     Under **Linear**, turn on **Second direction** to make a grid. Choose a different axis and set its count and spacing. A grid can contain up to 64 instances.
+    Choose **At sketch points** for an irregular layout. Pick a drawn sketch and choose 2 to 64 points. The copies place the seed origin on each point and follow its edits.
   - **Split:** Choose X, Y or Z, then drag the handle along the coloured rail, type the position, or tap a flat face. The yellow outline shows where the body is cut. Keep both halves or one of them.
   - All three are parametric — select the result and click **Edit mirror / Edit pattern / Edit split** in **Properties** at any time.
 - **Terminal / CLI:**
@@ -47,6 +48,8 @@
   pattern "Lug" circular z 6 sweep 360
   pattern "Post" path "Way" 8
   pattern "Post" path "Way" 5 spacing 20 upright
+  draw-sketch new "Layout" : point 10,0 30,12 16,26
+  pattern "Pin" points "Layout" all
   split "Housing" z 10 --both
   ```
 
