@@ -15,7 +15,7 @@ import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
 import {checkFeatures,hasPatternGrid,isDatumPlane,isFacePlane,patternExpressions} from './features.js';
 import type {DatumPlane,PlanarSketch,ExtrusionFeature,RevolutionFeature,MirrorFeature,PatternFeature} from './features.js';
-import {EXACT_DRAFT_DOCUMENT_VERSION,checkCodeDisplay,checkExactFeatureShape} from './exact-feature.js';
+import {EXACT_DRAFT_DOCUMENT_VERSION,checkCodeDisplay,checkExactFeatureShape,exactFeatureExpressions} from './exact-feature.js';
 import type {ExactFeature,ExactFeatureDisplay} from './exact-feature.js';
 import {worldFaceFrame} from './face-sketch.js';
 import {checkExactBodyShape} from './exact-body.js';
@@ -127,6 +127,7 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
   if(node.kind==='pattern'&&patternExpressions(node.pattern).length)hasFormula=true;
+  if(node.kind==='exact-feature'&&exactFeatureExpressions(node).length)hasFormula=true;
   if((node.kind==='mirror'||node.kind==='split')&&typeof node.offset==='string')hasFormula=true;
   if(node.kind==='rib'&&(typeof node.thickness==='string'||typeof node.draft==='string'))hasFormula=true;
   for(const sketchId of nodeSketchIds(node)){

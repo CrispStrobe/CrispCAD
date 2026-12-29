@@ -93,4 +93,10 @@ it('resolves formulas and refuses a collapsed offset without editing the model',
  expect(result.edited).toBe(true);
  expect(session.state.document.nodes[session.state.document.roots[0]]).toMatchObject({size:'2 mm',distance2:'-inset'});
  measure(session,12000+2*34*24);
+ const id=session.state.document.roots[0];
+ expect((await runner.runAsync('param inset 4 mm')).edited).toBe(true);
+ expect(staleExactFeatures(session.state.document)).toContain(id);
+ expect(()=>mesh.evaluate(session.state.document)).toThrow(/out of date/);
+ expect((await runner.runAsync('recompute exact all')).edited).toBe(true);
+ measure(session,12000+2*32*22);
 });
