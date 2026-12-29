@@ -75,6 +75,8 @@ export interface FaceSketchToolOptions {
  /** A new sketch (its shape and name), or the id of one of the model that lies on the face. */
  readonly sketch:{readonly profile:SketchProfile;readonly name:string}|string;
  readonly operation?:FaceSketchOperation;
+ /** Revolve this draft from the selected flat face. */
+ readonly revolve?:(face:number)=>void;
  /** An existing extrusion or cut to change. */
  readonly edit?:ExactFeatureNode;
  /** "Change the sketch": opens the sketch on its face (existing features only). */
@@ -156,6 +158,7 @@ export function faceSketchTool(options:FaceSketchToolOptions):ToolModel{
   get stays(){return operation==='mark';},
   fields,connect(next){changed=next;},
   buttons:options.editSketch?[{label:t('Change the sketch'),hint:t('Open the sketch on its face'),run:options.editSketch}]:[],
+  offers:()=>options.revolve&&sketchableFace(parts,face)?[{label:t('Revolve instead'),hint:t('Turn the sketch round its axis'),edges:[],less:true,run:()=>{const selected=face;setTimeout(()=>options.revolve!(selected));}}]:[],
   chosen:()=>({edges:[],faces:face<0?[]:[face]}),
   state:()=>JSON.stringify([faceName(),spot,operation,through,straight,upToChoice,upToChoice?offsetInput.value.trim():'']),
   summary:()=>{

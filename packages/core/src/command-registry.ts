@@ -375,7 +375,7 @@ const bridgeTyped:Record<string,Pick<CommandSpec,'usage'|'arguments'>>={
  drop:{usage:'drop [all|"name"|id ...]',arguments:[bodies]},
  mirror:{usage:'mirror ["name"|id] <yz|xz|xy> [offset]',arguments:[arg('target','bodies',{optional:true}),arg('plane','keyword',{values:['yz','xz','xy']}),arg('offset','number',{optional:true,min:-100000,max:100000})]},
  pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright] | pattern ["name"|id] points <"sketch"> <all|point-id|X,Y> …',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular','path','points']}),arg('axis or sketch','keyword'),arg('options','keyword',{repeated:true})]},
- revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curveId>]]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis','line']})]},
+ revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curve ID or @X,Y>]]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis','line']})]},
 };
 /** Front-end toggles that open the surface they are typed into. */
 const notInTerminal=new Set(['terminal','code-workspace','kcad-workspace','licences','connect-agent','first-steps']);

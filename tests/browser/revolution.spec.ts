@@ -2,6 +2,7 @@ import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
 import {reveal} from './panels.js';
+import {toolbarButton} from './ui.js';
 
 test('create and re-edit a revolved shaft, validate the axis, undo and reopen',async({page,hasTouch},info)=>{
  const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
@@ -9,8 +10,11 @@ test('create and re-edit a revolved shaft, validate the axis, undo and reopen',a
  const root=page.locator('#cad-root');
  const ready=()=>expect(root).toHaveAttribute('data-state','ready');
  await ready();
- await press(page.locator('summary[aria-label="More sketch tools"]'));
- await press(page.getByRole('button',{name:'Revolve',exact:true}));
+ // The toolbar action draws in the view. Open the numeric sketch dialog through the palette.
+ await toolbarButton(page,'Command palette');
+ const palette=page.getByRole('dialog',{name:'Command palette'});
+ await palette.getByRole('combobox',{name:'Search CAD commands'}).fill('shaft');
+ await press(palette.getByRole('option',{name:'Revolve',exact:true}));
  const dialog=page.getByRole('dialog',{name:'Sketch and revolution'});
  await press(dialog.getByRole('button',{name:'About sketching and revolution'}));
  await expect(dialog).toContainText('The dashed line marks the axis.');

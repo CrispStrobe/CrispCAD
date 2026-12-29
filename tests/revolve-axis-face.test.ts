@@ -4,7 +4,7 @@
 // datum planes, and flat faces (including rigid move/rotation and host resize recompute), plus v118 gating.
 import {readFileSync} from 'node:fs';
 import {beforeAll,describe,expect,it,vi} from 'vitest';
-import {REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,behindPlaneSketches,createCadSession,createCommandRunner,faceSketchBehind,parseDocument,recomputeExactFeatures,revolveConstructionLines,serializeDocument} from '@brickwright/cad-core';
+import {REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,behindPlaneSketches,createCadSession,createCommandJournal,createCommandRunner,faceSketchBehind,parseDocument,recomputeExactFeatures,revolveConstructionLines,serializeDocument} from '@brickwright/cad-core';
 import type {CadSession,ExactCommandHost,Vec3} from '@brickwright/cad-core';
 import {createExactBackend,exactKernelIdentity,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
@@ -202,4 +202,37 @@ describe('revolve about construction line and face-sketch revolve (v118)',()=>{
   expect((doc().nodes[revId] as {axisCurve?:string}).axisCurve).toBeUndefined();
   both(session,revId,2);
  });
+});
+
+it('resolves a sketch coordinate to the retained line and emits equivalent portable CAD Script',async()=>{
+ const {session,run,doc}=start(),journal=createCommandJournal(session);
+ const sketch=session.addSketch(drawnRectWithLines(4,14,5,11,[
+  {id:'axis1',from:[0,0],to:[10,1]},
+  {id:'axis2',from:[0,0],to:[0,10]},
+ ]),{name:'Placed outline',plane:'YZ'});
+ await expect(run('revolve "Placed outline" 90 line @0,0')).rejects.toThrow('one straight construction line');
+ await expect(run('revolve "Placed outline" 90 line @-10,15')).rejects.toThrow('one straight construction line');
+ const result=await run('revolve "Placed outline" 90 line @4,0.4');
+ expect(result.invocation).toBe(`revolve ${sketch} 90 line axis1`);
+ const node=Object.values(doc().nodes)[0];
+ expect(node).toMatchObject({kind:'revolution',axisCurve:'axis1'});
+
+ const script=journal.export().split('\n').filter(line=>!line.startsWith('//')).join('\n').trim();
+ expect(script).toContain('rotate2d');
+ const copy=createCadSession();
+ copy.addCode({version:1,language:'brickwright-cad-script',source:script,parameters:{}});
+ const original=mesh.evaluate(doc()).bodies[0],exported=mesh.evaluate(copy.state.document).bodies[0];
+ expect(exported.volume).toBeCloseTo(original.volume,4);
+ near(exported.bounds.min,original.bounds.min,4);
+ near(exported.bounds.max,original.bounds.max,4);
+ journal.dispose();
+});
+
+it('keeps a legacy angle parameter called line and quotes it in the canonical command',async()=>{
+ const {session,run,doc}=start();
+ session.setParametric({version:1,parameters:{line:{unit:'deg',expression:'120'}},bindings:[]});
+ const sketch=session.addSketch({kind:'rectangle',id:'profile',width:10,depth:20},{name:'Section'});
+ const result=await run('revolve "Section" line axis -5');
+ expect(result.invocation).toBe(`revolve ${sketch} "line" axis -5`);
+ expect(Object.values(doc().nodes)[0]).toMatchObject({kind:'revolution',angle:'line',axisOffset:-5});
 });

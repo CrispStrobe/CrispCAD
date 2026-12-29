@@ -26,7 +26,7 @@ export function turningAxis(profile:SketchProfile,doc:CadDocument):number{
  if(profile.kind==='drawing')for(const c of profile.curves)if(c.construction&&c.kind==='line'){const a=profile.points[c.from][0],b=profile.points[c.to][0];if(Math.abs(a-b)<1e-6&&(a<=min+1e-6||a>=max-1e-6))return Number(a.toFixed(9));}
  return min;
 }
-function constructionLineLabel(index:number,dir:readonly [number,number]):string{
+export function constructionLineLabel(index:number,dir:readonly [number,number]):string{
  if(Math.abs(dir[0])<1e-3)return t`Construction line ${index+1} (vertical)`;
  if(Math.abs(dir[1])<1e-3)return t`Construction line ${index+1} (horizontal)`;
  const deg=Math.round((Math.atan2(dir[1],dir[0])*180/Math.PI+180)%180);

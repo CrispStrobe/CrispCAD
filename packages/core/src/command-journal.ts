@@ -15,7 +15,7 @@
 import {nodeSketchIds} from './loft-feature.js';
 import type {CadDocument,SolidNode,Transform} from './document.js';
 import {compileCode} from './code.js';
-import {evaluateSketch,featureValue} from './features.js';
+import {evaluateSketch,featureValue,revolveConstructionLines,sketchPoint} from './features.js';
 import type {FeatureScalar,PlanarSketch} from './features.js';
 import type {NamedParameter,ParametricDesign} from './parameters.js';
 import type {CadSession} from './session.js';
@@ -408,8 +408,18 @@ function featureShape(node:FeatureNode,sketch:PlanarSketch):string{
   if(node.symmetric)shape=`move([0, 0, ${typeof distance==='number'?number(-distance/2):`${negatedText(distance)} / 2`}], ${shape})`;
   if(sketch.plane==='XZ')shape=`rotate([90, 0, 0], ${shape})`;
   else if(sketch.plane==='YZ')shape=`rotate([90, 0, 90], ${shape})`;
+ }else if(node.axisCurve!==undefined&&typeof sketch.plane==='string'){
+  const axis=revolveConstructionLines(sketch,{}).find(line=>line.id===node.axisCurve)?.axis;
+  if(!axis)throw new Error('Revolution construction line is unavailable');
+  const {origin:[x,y],dir:[u,v],radial:[a,b],angleDeg}=axis;
+  const shifted=moved2d(-x,-y,profile);
+  const radial=angleDeg?`rotate2d(${number(angleDeg)}, ${shifted})`:shifted;
+  const plane=sketch.plane,origin=sketchPoint(plane,x,y,0);
+  const r=sketchPoint(plane,a,b,0),n=sketchPoint(plane,0,0,-1),h=sketchPoint(plane,u,v,0);
+  const matrix=origin.flatMap((position,i)=>[r[i],n[i],h[i],position]).map(number).join(', ');
+  shape=`affine([${matrix}], revolve(${radial}, ${scalarText(node.angle)}, 128))`;
  }else{
-  if(node.axisCurve!==undefined||typeof sketch.plane==='object')throw new Error('non-portable revolution');
+  if(typeof sketch.plane==='object')throw new Error('non-portable revolution');
   // The axis is parallel to sketch Y at sketch X = axisOffset (default: the profile's smallest X).
   const axis=node.axisOffset===undefined?defaultAxis(sketch):node.axisOffset;
   shape=`revolve(${moved2d(typeof axis==='number'?-axis:negatedText(axis),0,profile)}, ${scalarText(node.angle)}, 128)`;

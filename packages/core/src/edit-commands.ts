@@ -16,6 +16,7 @@ import {featureValue,isFacePlane,isOpenProfile,pointPatternSettings,revolveConst
 import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchFaceFrame,SketchPlane} from './features.js';
 import {faceSketchBehind} from './exact-feature.js';
 import {resolveFaceSketchFrame} from './face-edges.js';
+import {nearestOnDrawn} from './sketch-drawing.js';
 import type {ExactCommandHost} from './exact-commands.js';
 import {codeParameter,drivenProperties,evaluateParameters,propertyValue} from './parameters.js';
 import type {ParameterUnit,ParametricDesign} from './parameters.js';
@@ -589,14 +590,17 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  if(name==='revolve'){
-  const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curveId>]].');
+  const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curve ID or @X,Y>]].');
   if(!tokens.length)throw new Error(usage);
   const sketches=Object.values(doc.sketches??{}),target=tokens[0].value,byId=sketches.find(sketch=>sketch.id===target),matches=byId?[byId]:sketches.filter(sketch=>sketch.name===target);
   if(matches.length!==1||isOpenProfile(matches[0].profile))throw new Error(t('Choose one closed sketch by ID or unique name.'));
   const sketch=matches[0],sketchId=sketch.id;
   if(isFacePlane(sketch.plane)&&sketch.plane.at)throw new Error(t('Only a closed sketch on a flat face can be revolved.'));
   let i=1,angle:FeatureScalar=360,axisOffset:FeatureScalar|undefined,axisCurve:string|undefined;
-  if(i<tokens.length&&!isWord(tokens[i],'axis','line'))angle=scalar(tokens[i++],usage);
+  // Keep the unquoted parameter name accepted by revolve before line axes were introduced.
+  const lineAngle=isWord(tokens[i],'line')&&Object.hasOwn(doc.parametric?.parameters??{},tokens[i].value)&&
+   (tokens.length===2||tokens.length===4&&isWord(tokens[2],'axis')&&!isWord(tokens[3],'line'));
+  if(i<tokens.length&&(lineAngle||!isWord(tokens[i],'axis','line')))angle=scalar(tokens[i++],usage);
   if(isWord(tokens[i],'axis')){
    if(isWord(tokens[i+1],'line')){
     i+=2;
@@ -617,8 +621,22 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    }
   }
   if(i<tokens.length)throw new Error(usage);
+  if(axisCurve?.startsWith('@')){
+   const xy=axisCurve.slice(1).split(',');
+   if(xy.length!==2||!xy.every(value=>numberPattern.test(value)))throw new Error(usage);
+   const profile=sketch.profile,point:[number,number]=[Number(xy[0]),Number(xy[1])];
+   const axes=profile.kind==='drawing'?profile.curves.flatMap(curve=>{
+    if(curve.kind!=='line'||!curve.construction)return [];
+    const nearest=nearestOnDrawn(profile,curve,point);
+    return nearest&&nearest.d<=.25?[{id:curve.id,distance:nearest.d}]:[];
+   }).sort((a,b)=>a.distance-b.distance):[];
+   if(!axes.length||axes.length>1&&axes[1].distance-axes[0].distance<1e-8)
+    throw new Error(t('Choose a point on one straight construction line, or give its curve ID.'));
+   axisCurve=axes[0].id;
+  }
   const options={angle,...(axisOffset===undefined?{}:{axisOffset}),...(axisCurve===undefined?{}:{axisCurve})};
-  const invocation=invocationOf('revolve',[quote(sketchId),formatScalar(angle),...(axisCurve!==undefined?['line',quote(axisCurve)]:axisOffset!==undefined?['axis',formatScalar(axisOffset)]:[])]);
+  const turn=typeof angle==='string'&&['axis','line'].includes(angle.toLowerCase())?JSON.stringify(angle):formatScalar(angle);
+  const invocation=invocationOf('revolve',[quote(sketchId),turn,...(axisCurve!==undefined?['line',quote(axisCurve)]:axisOffset!==undefined?['axis',formatScalar(axisOffset)]:[])]);
   const needsFaceFrame=isFacePlane(sketch.plane)&&(!sketch.plane.frame||faceSketchBehind(doc,sketchId));
   if(needsFaceFrame){
    return {invocation,edits:true,async:true,async run(target,_host,signal,record,exact){

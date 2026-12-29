@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-29
 
+### Revolve scripting and retained edits (v118, P52)
+
+`revolve … line @X,Y` finds a straight construction line using a point
+in sketch coordinates, then saves its curve ID. This lets a CLI script
+draw and revolve a profile without reading generated IDs. A principal-plane
+revolution about that line now exports to CAD Script with the same profile
+and placement. A face-sketch revolution retains its face reference in the
+command journal.
+
+Properties edits the axis and sweep of drawn and face-sketch revolutions.
+The face frame and sketch ID are carried through the edit. On a flat face,
+**Revolve instead** turns a newly drawn profile into a separate body without
+a separate save of the sketch.
+
+The exact cross-check caught an 8% volume difference in an independent
+prototype: its profile rotated in the wrong direction before the sweep.
+Both the shipped kernel lowering and the exported script use the tested
+rotation. The CLI example measured 589.049 mm³ for a 90° turn. The
+combined source passed 38 focused unit checks, the German translation
+check and 78 CrispWright SB3 round-trips. Eight desktop and emulated iPad
+browser cases passed. The numeric-form test now opens Revolve from the
+command palette. The toolbar opens the in-view sketcher. The VPS browser
+needed the shared Chromium headless shell with its GPU in-process to start
+WebGL.
+
 ### Construction-line revolve axes and face-sketch revolutions (v118, P52)
 
 Revolutions can now turn around any construction line inside a drawn sketch

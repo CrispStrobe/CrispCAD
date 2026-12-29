@@ -3,7 +3,9 @@
 // verified on both desktop (`chromium`) and touch (`ipad`).
 import {expect,test} from '@playwright/test';
 import type {Page} from '@playwright/test';
+import type {CadDocument} from '@brickwright/cad-core';
 import {addBlock,modelling,openModel,ready} from './modelling-helpers.js';
+import {reveal} from './panels.js';
 
 const panelOf=(page:Page,name:string)=>page.getByRole('region',{name,exact:true});
 const exact=(panel:ReturnType<typeof panelOf>)=>expect(panel).toHaveAttribute('data-phase','exact',{timeout:90_000});
@@ -48,7 +50,7 @@ test('revolves a drawn sketch around its horizontal construction line and saves 
  expect(rev?.axisCurve).toBe('axh');
 });
 
-test('revolves a closed sketch drawn on a flat face from the Sketches list and saves v118',async({page},info)=>{
+test('revolves a flat-face sketch from the Sketches list and retains the axis and placement on edit',async({page},info)=>{
  test.setTimeout(300_000);
  await openModel(page,session=>{
   const box=addBlock(session,[40,30,20]);
@@ -68,8 +70,54 @@ test('revolves a closed sketch drawn on a flat face from the Sketches list and s
  await ready(page);
  // Hollow cylinder on top face: pi * (10^2 - 4^2) * 8 = 672 * pi ≈ 2111.15 mm³.
  expect(await m.volume('Revolution')).toBeCloseTo(Math.PI*(100-16)*8,0);
- const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')||'{}') as {version?:number;sketches?:Record<string,{plane?:{frame?:unknown}}>});
+ const savedDocument=()=>page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')??'{}') as CadDocument);
+ const saved=await savedDocument(),id=saved.roots.find(id=>saved.nodes[id].kind==='revolution')!,feature=saved.nodes[id];
  expect(saved.version).toBe(118);
- const sk=Object.values(saved.sketches??{})[0];
- expect(sk?.plane?.frame).toBeDefined();
+ if(feature?.kind!=='revolution')throw Error('Expected the saved revolution');
+ const sketch=saved.sketches![feature.sketchId];
+ expect(sketch.plane).toMatchObject({frame:expect.any(Object)});
+
+ await m.press(page.getByTestId('object-name').filter({hasText:'Revolution'}));
+ const edit=page.getByRole('button',{name:'Edit sketch & revolution'});
+ await reveal(page,edit,'Properties');
+ await m.press(edit);
+ const dialog=page.getByRole('dialog',{name:'Sketch and revolution'});
+ const axis=dialog.getByRole('combobox',{name:'Revolve axis'}),axisMark=dialog.locator('.sketch-revolution-axis');
+ await expect(axis).toHaveValue('axh');
+ await axis.selectOption('');
+ expect(await axisMark.getAttribute('x1')).toBe(await axisMark.getAttribute('x2'));
+ await axis.selectOption('axh');
+ expect(await axisMark.getAttribute('y1')).toBe(await axisMark.getAttribute('y2'));
+ await dialog.getByLabel('Sweep angle (deg)').fill('120');
+ await m.press(dialog.getByRole('button',{name:'Apply sketch changes'}));
+ await expect(dialog).toBeHidden({timeout:90_000});
+ await ready(page);
+ const edited=await savedDocument();
+ expect(edited.nodes[id]).toMatchObject({angle:120,axisCurve:'axh',sketchId:feature.sketchId});
+ expect(edited.nodes[id]).not.toHaveProperty('axisOffset');
+ expect(edited.sketches?.[feature.sketchId]).toEqual(sketch);
+});
+
+test('draws a closed sketch on a flat face and revolves it without saving the draft first',async({page},info)=>{
+ test.setTimeout(240_000);
+ await openModel(page,session=>{addBlock(session,[40,30,20]);});
+ const m=modelling(page,info);
+ await m.goInside();
+ const here=m.bar.getByRole('button',{name:'Sketch here'});
+ if(!await here.isVisible())await m.tapAt((await m.faces()).sort((a,b)=>a.y-b.y)[0]);
+ await expect(here).toBeVisible({timeout:60_000});
+ await m.press(here);
+ const sketch=page.getByRole('toolbar',{name:'Sketch',exact:true});
+ await m.press(sketch.getByRole('button',{name:'Rectangle (R)'}));
+ const centre=await m.centre();
+ await m.tapAt({x:centre.x-35,y:centre.y+30});
+ await m.tapAt({x:centre.x+55,y:centre.y-35});
+ await m.press(sketch.getByRole('button',{name:'Extrude or cut (Enter)'}));
+ await m.press(panelOf(page,'Extrude or cut').getByRole('button',{name:'Revolve instead',exact:true}));
+ const revolve=panelOf(page,'Revolve');
+ await exact(revolve);
+ await m.press(revolve.getByRole('button',{name:'Apply',exact:true}));
+ await expect(revolve).toBeHidden({timeout:90_000});
+ await ready(page);
+ await expect(page.getByTestId('object-name')).toHaveText(['Block','Revolution']);
 });

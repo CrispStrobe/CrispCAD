@@ -13,11 +13,13 @@ import {scheduleSketchDragPreview} from './sketch-drag-preview.js';
 import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {chamferSketchProfile,createCadSession,createRegularPolygonProfile,createSlotProfile,evaluateExtrusion,evaluateRevolution,featureValue,filletSketchProfile,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,mirrorSketchProfile,newId,patternSketchProfileCircular,patternSketchProfileLinear,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
+import {chamferSketchProfile,createCadSession,createRegularPolygonProfile,createSlotProfile,evaluateExtrusion,evaluateRevolution,isFacePlane,revolveConstructionLines,featureValue,filletSketchProfile,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,mirrorSketchProfile,newId,patternSketchProfileCircular,patternSketchProfileLinear,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
 import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchFacePlane,SketchPlacement,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const scalar=(source:string):FeatureScalar=>source.trim()!==''&&Number.isFinite(Number(source))?Number(source):source.trim();
 /** Definition editor: complete draft + kernel preflight before the real session changes. */
+import {constructionLineLabel} from './plane-sketch-tool.js';
+
 export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:(doc:CadDocument)=>Promise<import('@brickwright/cad-geometry').GeometryResult>,
  offsetSketch:(sketch:PlanarSketch,context:Pick<CadDocument,'parametric'>,distance:number)=>Promise<SketchProfile>,afterApply:()=>Promise<unknown>,snap:()=>number=()=>1) {
  const dialog=element('dialog');dialog.className='sketch-dialog';dialog.setAttribute('aria-label',t('Sketch and extrusion'));parent.append(dialog);
@@ -35,6 +37,8 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const onFace=request?.face;
   const sketchId=node?.kind==='extrusion'||node?.kind==='revolution'?node.sketchId:onFace?.sketchId??linked??editingSketch;
   const existing=sketchId?doc.sketches?.[sketchId]:undefined;
+  const facePlane=existing&&isFacePlane(existing.plane)?existing.plane:undefined;
+  const lockedProfile=!!linked||revolving&&(!!facePlane||existing?.profile.kind==='drawing');
   const title=onFace?'Sketch on a face':revolving?(featureId?'Edit sketch & revolution':'Sketch & revolve'):(featureId?'Edit sketch & extrusion':linked?'Extrude sketch':'Sketch');
   dialog.setAttribute('aria-label',t(revolving?'Sketch and revolution':'Sketch and extrusion'));
   dialog.replaceChildren();
@@ -59,7 +63,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    t('Type dimensions or drag the preview handles. For an outline, enter one X, Y point per line. The last point connects to the first.'),
    t('DXF and DWG import accept closed outlines and circles. Loops inside an outer boundary become holes.'),
    ...(revolving?[
-    t('Revolve sweeps the profile around an axis parallel to sketch Y. The dashed line marks the axis. Keep the entire profile on one side.'),
+    t('Revolve sweeps the profile around the axis. The dashed line marks the axis. Keep the entire profile on one side.'),
     t('Use 360° for a full turn. A negative angle reverses the sweep.')
    ]:[
     t('Extrusion adds thickness perpendicular to the plane. Symmetric divides that thickness equally on both sides.'),
@@ -72,7 +76,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    info.setAttribute('aria-expanded',String(!infoPanel.hidden));
   };
   header.insertBefore(info,close);
-  const kind=choice('Profile',['rectangle','circle','outline','region'],existing?.profile.kind??'rectangle');kind.disabled=!!existing;
+  const kind=choice('Profile',['rectangle','circle','outline','region',...(existing?.profile.kind==='drawing'?['drawing']:[])],existing?.profile.kind??'rectangle');kind.disabled=!!existing;
   const plane=choice('Sketch plane',['XY','XZ','YZ'],typeof existing?.plane==='string'?existing.plane:'XY');
   const datumPlanes=Object.values(doc.datumPlanes??{});
   for(const dp of datumPlanes){
@@ -82,6 +86,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    plane.append(opt);
   }
   if(existing?.plane&&typeof existing.plane==='object'&&'datum' in existing.plane)plane.value=`datum:${existing.plane.datum}`;
+  if(facePlane)plane.parentElement!.hidden=true;
   if(onFace){
    // The plane is the face: named instead of chosen.
    plane.parentElement!.hidden=true;
@@ -173,7 +178,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   for(const input of [firstGuide,secondGuide])input.addEventListener('change',refreshGuideGeometry);
   for(const input of [plane,kind])input.addEventListener('change',updateGuides);
   updateGuides();
-  if(linked)for(const input of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input, select, textarea'))input.disabled=true;
+  if(lockedProfile)for(const input of form.querySelectorAll<HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement>('input, select, textarea'))input.disabled=true;
   const length=field('Extrusion distance (mm)',node?.kind==='extrusion'?node.distance:10);
   const symmetric=element('input');symmetric.type='checkbox';symmetric.checked=node?.kind==='extrusion'?node.symmetric:false;symmetric.setAttribute('aria-label',t('Symmetric extrusion'));const check=element('label',t('Symmetric extrusion'));check.className='sketch-toggle';check.prepend(symmetric);form.append(check);
   length.parentElement!.hidden=check.hidden=revolving||!!onFace;
@@ -181,7 +186,14 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const automatic=element('input');automatic.type='checkbox';automatic.checked=node?.kind!=='revolution'||node.axisOffset===undefined;
   const axisToggle=element('label',t('Use left edge of profile'));axisToggle.className='sketch-toggle';axisToggle.prepend(automatic);form.append(axisToggle);
   const axis=field('Axis X in sketch (mm)',node?.kind==='revolution'?node.axisOffset??0:0);
-  sweep.parentElement!.hidden=axisToggle.hidden=!revolving;
+  const axisLines=revolving&&existing?revolveConstructionLines(existing,doc):[];
+  const constructionLabel=element('label',t('Revolve axis')),construction=element('select');
+  construction.className='sketch-construction-axis';
+  construction.replaceChildren(new Option(t('No reference'),''),...axisLines.map(({id,axis},i)=>new Option(constructionLineLabel(i,axis.dir),id)));
+  construction.value=node?.kind==='revolution'?node.axisCurve??'':'';
+  constructionLabel.hidden=!axisLines.length;
+  constructionLabel.append(construction);form.append(constructionLabel);
+  sweep.parentElement!.hidden=!revolving;
   const preview=element('div');preview.className='sketch-preview';preview.setAttribute('aria-label',t('Sketch preview'));
   const status=element('p');status.className='parameter-status';status.setAttribute('role','status');status.setAttribute('aria-label',t('Sketch status'));
   const hint=element('p',t('Drag the white handles or type exact dimensions.'));
@@ -225,7 +237,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    }
   }
   function definition():SketchProfile{
-   if(linked&&existing)return existing.profile;
+   if(lockedProfile&&existing)return existing.profile;
    const id=existing?.profile.id??'profile-preview';
    if(kind.value==='region'){
     const rows=region.value.trim().split(/\r?\n/);
@@ -257,7 +269,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const readForm=(retain=false,positions?:RegionLoopPlacement[],matches:RegionEdgeMatch[]|undefined=regionEdges.edgeMatches)=>{
    const profile=definition();
    let retained=profile;
-   if(!linked){
+   if(!lockedProfile){
     if(retain&&profile.kind==='outline')retained={...profile,...outlineConstraints.forSave(profile)};
     if(profile.kind==='region'){
      const placementFields=positions===undefined?regionPositions.forSave(profile.loops):{placements:positions.length?positions:undefined};
@@ -274,14 +286,14 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     }
    }
    return {
-   sketch:{name:name.value.trim(),plane:(onFace?onFace.plane:plane.value.startsWith('datum:')?{datum:plane.value.slice(6)}:plane.value as SketchPlane) as SketchPlacement,profile:retained},
+   sketch:{name:name.value.trim(),plane:(onFace?onFace.plane:facePlane??(plane.value.startsWith('datum:')?{datum:plane.value.slice(6)}:plane.value as SketchPlane)) as SketchPlacement,profile:retained},
    extrusion:{distance:scalar(length.value),symmetric:symmetric.checked},
-   revolution:{angle:scalar(sweep.value),axisOffset:automatic.checked?undefined:scalar(axis.value)}
+   revolution:{angle:scalar(sweep.value),axisCurve:construction.value||undefined,axisOffset:automatic.checked||construction.value?undefined:scalar(axis.value)}
    };
   };
   function applyDraft(target:CadSession,{sketch,extrusion,revolution}:ReturnType<typeof readForm>,position?:[number,number,number]){
    if(featureId){
-    if(revolving)target.editRevolution(featureId,{sketch,...revolution});
+    if(revolving)target.editRevolution(featureId,{...(!lockedProfile?{sketch}:{}),...revolution});
     else target.editExtrusion(featureId,{sketch,...extrusion});
     return featureId;
    }
@@ -305,7 +317,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     const shape=evaluateRevolution({kind:'revolution',...common,...revolution},previewDoc);
     return {...shape,distance:0,start:0};
    }
-   const extruded={...evaluateExtrusion({kind:'extrusion',...common,...extrusion},previewDoc),angle:undefined,axisOffset:undefined};
+   const extruded={...evaluateExtrusion({kind:'extrusion',...common,...extrusion},previewDoc),angle:undefined,axisOffset:undefined,axis2d:undefined};
    // On a face the depth is chosen next, with the arrow: the preview shows the sketch flat.
    return onFace?{...extruded,distance:0,start:0}:extruded;
   }
@@ -353,9 +365,10 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    regionPositions.refresh();
    regionEdges.refresh();
    widthHint.hidden=true;
-   trimPanel.hidden=!!linked||!['outline','region'].includes(kind.value);
+   trimPanel.hidden=lockedProfile||!['outline','region'].includes(kind.value);
    if(trimPanel.hidden&&trimPicking)setTrimPicking(0);
-   axis.parentElement!.hidden=!revolving||automatic.checked;
+   axisToggle.hidden=!revolving||!!construction.value;
+   axis.parentElement!.hidden=axisToggle.hidden||automatic.checked;
    width.parentElement!.hidden=depth.parentElement!.hidden=kind.value!=='rectangle';radius.parentElement!.hidden=center.parentElement!.hidden=kind.value!=='circle';pointsLabel.hidden=kind.value!=='outline';regionLabel.hidden=kind.value!=='region';relativeHint.hidden=curveToggle.hidden=pointsLabel.hidden&&regionLabel.hidden;curveHint.hidden=curveToggle.hidden||!curveHandles.checked;preview.replaceChildren();dragOutline=undefined;valid=false;
    for(const input of [width,depth,radius,length]){
     input.removeAttribute('aria-invalid');
@@ -381,7 +394,13 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     const place=([x,y]:SketchPoint)=>[x+topOffset*.45,-y-topOffset*.35];
     const references=referenceGeometry.flatMap(guide=>guide.contours.map(loop=>loop.map(place)));
     const openReferences=referenceGeometry.flatMap(guide=>guide.openPath?[guide.openPath.map(place)]:[]);
-    const axisLine=shape.axisOffset!==undefined?[[shape.axisOffset,-Math.max(...ys)-h*.1],[shape.axisOffset,-Math.min(...ys)+h*.1]]:[];
+    const axisLine=(()=>{
+     if(shape.axisOffset===undefined)return [];
+     const {origin:[x,y],dir:[dx,dy]}=shape.axis2d??{origin:[shape.axisOffset,0],dir:[0,1]};
+     const along=[shape.contour,...(shape.islands??[]).map(island=>island.contour)].flat().map(([px,py])=>(px-x)*dx+(py-y)*dy);
+     const min=Math.min(...along),max=Math.max(...along),pad=(max-min)*.1;
+     return [max+pad,min-pad].map(s=>[x+s*dx,-(y+s*dy)]);
+    })();
     const ns='http://www.w3.org/2000/svg',svg=document.createElementNS(ns,'svg'),all=[...base,...top,...references.flat(),...openReferences.flat(),...axisLine],span=Math.max(w,h,Math.abs(d),1),pad=span*.18,minX=Math.min(...all.map(p=>p[0]))-pad,minY=Math.min(...all.map(p=>p[1]))-pad,vw=Math.max(...all.map(p=>p[0]))-minX+pad,vh=Math.max(...all.map(p=>p[1]))-minY+pad;
     svg.setAttribute('viewBox',drag?.viewBox??`${minX} ${minY} ${vw} ${vh}`);svg.setAttribute('aria-hidden','true');
     const face=(loops:number[][][],cls:string)=>{
@@ -435,7 +454,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
      svg.append(line);
     }
     const handle=(x:number,y:number,mode:string,outlineHandle?:{loop:number;index:number})=>{
-     if(linked)return;
+     if(lockedProfile)return;
      const hit=document.createElementNS(ns,'circle');
      hit.setAttribute('cx',String(x));hit.setAttribute('cy',String(y));
      hit.setAttribute('r',String(span*.065));hit.setAttribute('fill','transparent');
@@ -688,7 +707,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const outlineConstraints=mountOutlineConstraintControls(form,dialog,{
    initial:profile?.kind==='outline'?profile:undefined,
    changed:refreshDraft,
-   visible:()=>!linked&&kind.value==='outline',
+   visible:()=>!lockedProfile&&kind.value==='outline',
    active,
    available,
    revision:()=>draftRevision,
@@ -711,7 +730,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const regionConstraints=mountRegionConstraintControls(form,dialog,{
    initial:regionLoops,
    changed:refreshDraft,
-   visible:()=>!linked&&kind.value==='region',
+   visible:()=>!lockedProfile&&kind.value==='region',
    active,available,pending,readLength,
    revision:()=>draftRevision,
    read:()=>{
@@ -730,7 +749,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   const regionPositions=mountRegionPositionControls(form,{
    initial:profile?.kind==='region'?profile.placements??[]:[],
    initialLoops:regionLoops,
-   visible:()=>!linked&&kind.value==='region',
+   visible:()=>!lockedProfile&&kind.value==='region',
    available:()=>available()&&!constraintPending(),
    scalar,changed:refreshDraft,
    read:()=>{
@@ -745,7 +764,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
   });
   const regionEdges=mountRegionEdgeControls(form,dialog,{
    initial:profile?.kind==='region'?profile.edgeMatches??[]:[],
-   visible:()=>!linked&&kind.value==='region',
+   visible:()=>!lockedProfile&&kind.value==='region',
    available:()=>availableBase()&&!regionDragSolve&&!outlineConstraints.pending&&!regionConstraints.pending,
    active,pending,changed:refreshDraft,
    read:()=>{
@@ -809,7 +828,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    }
   };
 
-  if(!linked){
+  if(!lockedProfile){
    const offsetPanel=element('details');
    offsetPanel.className='sketch-expressions';
    const offsetSummary=element('summary',t('Offset profile'));
@@ -1018,7 +1037,7 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
    };
    drawing.append(drawOutline,outlineDrawing.layout);
   }
-  drawing.append(preview);if(!linked)drawing.append(hint);body.append(drawing,form);
+  drawing.append(preview);if(!lockedProfile)drawing.append(hint);body.append(drawing,form);
   dialog.append(header,infoPanel,body,footer);draw();dialog.showModal();
  }
  dialog.addEventListener('keydown',e=>e.stopPropagation());

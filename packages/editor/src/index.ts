@@ -21,7 +21,7 @@ import type { BodyStep } from '@brickwright/cad-core';
 import type { CollisionProxyMode, MeshRepairHost, PrintHost, CadDocument, CadSession, DrawingInputs, PartMassOverride, Primitive, SolidNode, Transform, Vec3, GeneratorRecipe, ExactDrawingData , ExactSectionData, ManufacturingHost, MaterialsHost, SurfaceBlendHost, SectionProbeHost, StepEvidence, AssemblyHost, DesignMeasureHost } from '@brickwright/cad-core';
 import {configuredDocument,createPlanetaryDocument,explodeOffsets,explodedExactDrawing} from '@brickwright/cad-core';
 import { assemblyCutJogs,meshFileFragment,lylImport,formatLylReport,kicadImport,formatKicadReport,LYL_LIMITS_DESKTOP,LYL_LIMITS_TABLET,formatExportMeshIssues,inspectBodies,massProperties } from '@brickwright/cad-geometry';
-import {behindPlaneSketches,bodiesToFollow,edgeCurves,edgesForSketch,edgesOfOther,faceSketchBehind,followBody,isDatumPlane,isFacePlane,isOpenProfile,localToWorldPoint,onFrame,resolveFaceSketchFrame,sketchHome,sketchPlaneFrame,worldToLocalPoint} from '@brickwright/cad-core';
+import {behindPlaneSketches,bodiesToFollow,bodyFollowKey,edgeCurves,edgesForSketch,edgesOfOther,faceSketchBehind,followBody,isDatumPlane,isFacePlane,isOpenProfile,localFaceFrame,localToWorldPoint,onFrame,resolveFaceSketchFrame,sketchHome,sketchPlaneFrame,worldToLocalPoint} from '@brickwright/cad-core';
 import type {ExactKernelReport,PlanarSketch,SketchFaceFrame} from '@brickwright/cad-core';
 import {inspectMaterials,printableBodies} from '@brickwright/cad-core';
 import {insertLdraw,LDRAW_MODEL_LABEL,LDRAW_PART_LABEL} from '@brickwright/cad-core';
@@ -491,7 +491,14 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
     partSelection.leave();lookAtFace(parts.body,frame);
     sketchInView(parts,face,frame,undefined,(sketch,solid)=>{
       if(!solid){session.addSketch(sketch.profile,{name:sketch.name,plane:sketchPlaneOn(doc,parts,face,spot)});return;}
-      lookAtFace(parts.body,frame,true);beginTool(faceSketchTool({doc,parts,face,sketch,...(spot?{spot}:{}),operation:operation??(curvedFace(parts,face)?'extrude':undefined)}));
+      lookAtFace(parts.body,frame,true);
+      beginTool(faceSketchTool({doc,parts,face,sketch,...(spot?{spot}:{}),operation:operation??(curvedFace(parts,face)?'extrude':undefined),
+        revolve:selected=>{
+          toolSession.cancel();
+          const picked=parts.faces[selected],flat=localFaceFrame(doc,parts.body,picked.name,picked,bodyFollowKey(doc,parts.body));
+          run(()=>openPlaneSolid({...sketch,plane:{face:picked.name,frame:flat}},true));
+        },
+      }));
     });
   }
   let sketcher:Pick<ReturnType<typeof mountSketcher>,'active'|'cancel'|'undo'|'redo'>|undefined;
@@ -1901,10 +1908,9 @@ export function mountCadEditor(host: HTMLElement, options: CadEditorOptions) {
       const doc=session.state.document,sketch=doc.sketches![n.sketchId];
       const planeName=isFacePlane(sketch.plane)?describeFaceName(doc,sketch.plane.face):isDatumPlane(sketch.plane)?doc.datumPlanes?.[sketch.plane.datum]?.name??'datum':t`${sketch.plane} plane`;
       inspector.append(el('p','hint',t`${sketch.name} · ${t(sketch.profile.kind)} · ${planeName}`));
-      if(!isFacePlane(sketch.plane)){
-        button('Edit sketch',()=>openPlaneSketch(n.sketchId,id),inspector);
-        if(sketch.profile.kind!=='drawing')button(n.kind==='extrusion'?'Edit sketch & extrusion':'Edit sketch & revolution',()=>sketchPanel.open(id),inspector);
-      }
+      if(!isFacePlane(sketch.plane))button('Edit sketch',()=>openPlaneSketch(n.sketchId,id),inspector);
+      if(n.kind==='revolution'||sketch.profile.kind!=='drawing')
+        button(n.kind==='extrusion'?'Edit sketch & extrusion':'Edit sketch & revolution',()=>sketchPanel.open(id),inspector);
     }
     if(n.kind==='extrusion'){
       button('Revolve this sketch',()=>openPlaneSolid(n.sketchId,true),inspector);

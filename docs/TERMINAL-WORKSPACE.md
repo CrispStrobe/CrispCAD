@@ -142,7 +142,7 @@ quoted parameter expression (`"width / 2"`), as in the dialogs.
 | `drop` | bodies (default: the selection); moves each so its lowest point rests on Z = 0, from the evaluated bounds (needs a host with geometry: the editor, MCP, the CLI) | Transform selection |
 | `mirror` | optional body (default: the one selected body); plane `yz`, `xz` or `xy`; offset (mm, default 0) | Mirror body |
 | `pattern` | optional body; `linear <x\|y\|z> <count> <spacing> [grid <axis> <count> <spacing>]` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0), or `points <"sketch"> <all\|point-id\|X,Y> …` | Pattern body |
-| `revolve` | closed sketch ID or unique name; angle (default 360); `axis <offset>` (default: automatic) | Revolve sketch |
+| `revolve` | closed sketch ID or unique name, optional angle (default 360), and optional `axis <offset>` or `line [<curve ID or @X,Y>]` | Revolve sketch |
 | `rename` | optional body; new name | Edit object |
 | `color` (`colour`) | bodies (default: the selection); `#rrggbb` (one Undo step per body, as the colour swatch) | Edit object |
 | `material` | bodies (default: the selection); `plastic`, `wood`, `steel`, `rubber`, `ice` or `foam` | Change physics material |
@@ -158,6 +158,20 @@ A point pattern places the seed origin at each chosen sketch point. Use
 `all` for the whole layout or pass point IDs or sketch-local `X,Y` positions.
 `draw-sketch show "Layout"` lists the point IDs. The copies follow point
 positions when the sketch is edited.
+
+```text
+box 50,40,12
+draw-sketch new "Turned profile" --face top --body "Box" : line 4,-3 8,-6 14,2 10,5 close ; line 0,0 3,4 helper
+revolve "Turned profile" 90 line @1.5,2
+```
+
+The position after `line` is sketch-local. You can also use the curve ID
+from `draw-sketch show "Turned profile"`. With no ID or position, `line` takes the first valid
+construction line. CrispCAD saves the ID and follows
+the line as its endpoints move. Positive angles turn about the line in its
+drawn direction using the right-hand rule. Keep the profile entirely on one
+side. The default axis runs along the profile's smallest sketch X. A flat-face
+revolution creates a separate body and uses the exact kernel to locate the face.
 
 Values are checked before the commit as the dialog's preview checks them (pattern count 2–64,
 sweep 0.1–360°, revolved profiles on one side of the axis, parameter cycles and unknown names).
@@ -747,7 +761,10 @@ Portability rules:
   profile)`, shifted by `-distance/2` when symmetric, then rotated `[90,0,0]`
   (XZ) or `[90,0,90]` (YZ); `revolve(profile moved by -axisOffset, angle, 128)`,
   rotated `[-90,0,0]` (XY) or `[0,0,90]` (YZ) and moved back along the axis
-  offset; then the body's own transform.
+  offset; then the body's own transform. For a construction line, the
+  program rotates the profile into radial coordinates and uses an affine
+  placement for the result. A face-sketch revolution has a retained face
+  reference and is recorded as replay text.
 - A program starts with `param name: unit = expression;` for every parameter it
   uses, directly or through another parameter's expression, in the order they
   were created, with their current expressions. The program stays parametric:
