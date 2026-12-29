@@ -35,6 +35,8 @@ export interface SketcherOptions {
  readonly body?:string;
  /** Where lines of other sketches run through the plane as it is now: points to draw to. */
  readonly crossings?:()=>readonly SketchCrossing[];
+ /** Visible 3D construction guide lines lying in the active sketch plane, for snapping while sketching. */
+ readonly guideLines?:()=>readonly [SketchPoint,SketchPoint][];
  readonly view:SketcherView;readonly viewHost:HTMLElement;
  readonly dock:{add(bar:HTMLElement,name:string):void;remove(bar:HTMLElement):void};
  readonly profile?:SketchProfile;readonly name:string;
@@ -378,7 +380,19 @@ export function mountSketcher(options:SketcherOptions){
   const last=placed[placed.length-1],from=last?.point,fresh=!!last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'),draft=fresh?new SketchDraft(base):reader();let probe=from;
   // The first point of a line is not in the sketch yet: put it into the copy, so that ways can start there.
   if(fresh)probe=draft.point(last.at);
-  const others=snapsNear(),found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length||others?[...targets,...crossed(),...(others?.targets??[])]:targets,beside:others?.beside??beside,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
+  const others=snapsNear(),gLines=options.guideLines?.()??[];
+  const baseBeside=others?.beside??beside;
+  const withGuides=gLines.length?(()=>{
+   const points:Record<string,SketchPoint>={...baseBeside.points};
+   const curves:DrawnCurve[]=[...baseBeside.curves];
+   gLines.forEach(([a,b],i)=>{
+    const fa=`cg${i}a`,fb=`cg${i}b`;
+    points[fa]=a;points[fb]=b;
+    curves.push({id:`cg${i}`,kind:'line',from:fa,to:fb,construction:true});
+   });
+   return {points,curves};
+  })():baseBeside;
+  const found=inferPlace(draft,raw,{tolerance:tolerance(),step:step(),targets:crossings.length||others?[...targets,...crossed(),...(others?.targets??[])]:targets,beside:withGuides,off,...(probe&&tool!=='curve'?{from:probe}:{}),...(after?{after}:{}),...(without?{without}:{})});
   return tool==='arc'&&after&&found.way?{at:found.at,label:'',guides:[],...(found.on?{on:found.on}:{})}:found;
  }
 

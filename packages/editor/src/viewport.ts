@@ -52,10 +52,21 @@ import type {FindingOverlay} from './viewport-findings.js';
 import type {ManufacturingMark} from '@brickwright/cad-core';
 import {WORKPLANE,coplanarFaceBoundary,createMoveSnap,projectToPlane,unprojectFromPlane} from './move-snap.js';
 import type {MoveSnapBody,MoveSnapFace,MoveSnapPlane,MoveSnapResult} from './move-snap.js';
+import {guideAxisTargets,guidesForPlane,nearestFaceEdge,snap3DPickPoint} from './construction-guides.js';
+import type {ConstructionGuide,FaceEdgeHit,GuidePickSnap} from './construction-guides.js';
 const RAD = Math.PI / 180;
 export type ViewDirection = 'top' | 'bottom' | 'front' | 'back' | 'right' | 'left' | 'iso';
 export interface SectionPlaneSpec { readonly normal: Vec3; readonly offset: number; readonly showPlane?: boolean }
 export interface WorkplaneFrame { readonly origin: Vec3; readonly normal: Vec3 }
+export interface GuidePickResult {
+ readonly point: Vec3;
+ readonly normal: Vec3;
+ readonly bodyId?: string;
+ readonly bodyName?: string;
+ readonly snapKind: GuidePickSnap['kind'];
+ readonly snapLabel: string;
+ readonly edge?: FaceEdgeHit;
+}
 const directions: Record<ViewDirection, [number, number, number]> = { top: [0, -0.00001, 1], bottom: [0, -0.00001, -1], front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], iso: [1, -1.4, 1] };
 const BODY_EDGE_COLOUR = '#172a36';
 const SELECTED_EDGE_COLOUR = '#ffda82';
@@ -177,7 +188,64 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   function clearPreviewBalls(){for(const mesh of previewBalls.values()){scene.remove(mesh);mesh.geometry.dispose();(mesh.material as THREE.Material).dispose();}previewBalls.clear();}
   const traceGroup=new THREE.Group();scene.add(traceGroup);
   const traceLines=new Map<string,{line:THREE.Line;marker:THREE.Mesh;write:ReturnType<typeof createTraceVertices>['write']}>();
-  let pointPick:{done:(point:SimulationPoint|null)=>void;gizmo:boolean;cursor:string;draftPlane?:'XY'|'surface'}|undefined;
+  let pointPick:{done:(point:SimulationPoint|null)=>void;onGuide?:(hit:GuidePickResult|null)=>void;gizmo:boolean;cursor:string;draftPlane?:'XY'|'surface'}|undefined;
+  let constructionGuides:ConstructionGuide[]=[],guidesVisible=true,guidesEpoch=0;
+  canvas.dataset.guidesCount='0';canvas.dataset.guidesVisible='true';
+  function extractCoplanarTriangles(mesh:THREE.Mesh,normal:THREE.Vector3,point:THREE.Vector3):number[]{
+   const geometry=mesh.geometry as THREE.BufferGeometry,position=geometry.getAttribute('position'),index=geometry.index;
+   if(!position)return [];
+   const out:number[]=[],distance=normal.dot(point),faceCount=index?index.count/3:position.count/3;
+   if(faceCount>20000)return [];
+   const a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),ab=new THREE.Vector3(),ac=new THREE.Vector3(),n=new THREE.Vector3();
+   for(let f=0;f<faceCount;f++){
+    a.fromBufferAttribute(position,index?.getX(f*3)??f*3).applyMatrix4(mesh.matrixWorld);
+    b.fromBufferAttribute(position,index?.getX(f*3+1)??f*3+1).applyMatrix4(mesh.matrixWorld);
+    c.fromBufferAttribute(position,index?.getX(f*3+2)??f*3+2).applyMatrix4(mesh.matrixWorld);
+    ab.subVectors(b,a);ac.subVectors(c,a);n.crossVectors(ab,ac).normalize();
+    if(n.dot(normal)>1-1e-5&&Math.abs(normal.dot(a)-distance)<1e-4)out.push(a.x,a.y,a.z,b.x,b.y,b.z,c.x,c.y,c.z);
+   }
+   return out;
+  }
+  function renderConstructionGuides(){
+   let group=scene.getObjectByName('__constructionGuides') as THREE.Group|undefined;
+   if(group){
+    group.traverse(obj=>{const m=obj as THREE.Mesh|THREE.Line;if(m.geometry)m.geometry.dispose();if(m.material)(Array.isArray(m.material)?m.material:[m.material]).forEach(mat=>mat.dispose());});
+    scene.remove(group);
+   }
+   canvas.dataset.guidesCount=String(constructionGuides.length);
+   canvas.dataset.guidesVisible=String(guidesVisible);
+   if(guidesVisible&&constructionGuides.length){
+    group=new THREE.Group();group.name='__constructionGuides';group.renderOrder=11;
+    const span=500;
+    for(const g of constructionGuides){
+     if(g.kind==='line'){
+      const p0=new THREE.Vector3(g.origin[0]-g.dir[0]*span,g.origin[1]-g.dir[1]*span,g.origin[2]-g.dir[2]*span);
+      const p1=new THREE.Vector3(g.origin[0]+g.dir[0]*span,g.origin[1]+g.dir[1]*span,g.origin[2]+g.dir[2]*span);
+      const geom=new THREE.BufferGeometry().setFromPoints([p0,p1]);
+      const mat=new THREE.LineDashedMaterial({color:0x38bdf8,dashSize:3,gapSize:2,depthTest:false,transparent:true,opacity:0.9});
+      const line=new THREE.Line(geom,mat);line.computeLineDistances();line.renderOrder=11;group.add(line);
+     }else{
+      const [x,y,z]=g.at,arm=2.4;
+      const tickPts=[
+       new THREE.Vector3(x-arm,y,z),new THREE.Vector3(x+arm,y,z),
+       new THREE.Vector3(x,y-arm,z),new THREE.Vector3(x,y+arm,z),
+       new THREE.Vector3(x,y,z-arm),new THREE.Vector3(x,y,z+arm),
+      ];
+      const crossSeg=new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(tickPts),new THREE.LineBasicMaterial({color:0xf59e0b,depthTest:false}));
+      crossSeg.renderOrder=12;group.add(crossSeg);
+      const dotMesh=new THREE.Mesh(new THREE.SphereGeometry(0.65,12,8),new THREE.MeshBasicMaterial({color:0xf59e0b,depthTest:false}));
+      dotMesh.position.set(x,y,z);dotMesh.renderOrder=12;group.add(dotMesh);
+      if(g.from){
+       const tailGeom=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(...g.from),new THREE.Vector3(x,y,z)]);
+       const tailMat=new THREE.LineDashedMaterial({color:0xf59e0b,dashSize:2,gapSize:1.5,depthTest:false,transparent:true,opacity:0.75});
+       const tail=new THREE.Line(tailGeom,tailMat);tail.computeLineDistances();tail.renderOrder=11;group.add(tail);
+      }
+     }
+    }
+    scene.add(group);
+   }
+   scheduleDraw();
+  }
   const findingOverlay:FindingOverlay=createFindingOverlay(scene);
   // Picking exact faces for mates (pickFaces): a tap names the face the view ray meets first.
   let facePick:{overlay:FaceOverlay;bodies:ReturnType<typeof prepareFaces>;pick:(hit:FaceHit)=>void;end:()=>void;gizmo:boolean;cursor:string}|undefined;
@@ -188,7 +256,7 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   const drawListeners=new Set<()=>void>();let toolPreview:ReturnType<typeof createPreviewOverlay>|undefined,savedCurves:ReturnType<typeof createPreviewOverlay>|undefined;const previewed:THREE.Object3D[]=[];
   function endPartPick(notify=true){if(!partPick)return;const previous=partPick;partPick=undefined;clearTimeout(partTargetsTimer);previous.edges?.dispose();previous.numbers?.dispose();previous.faces?.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;for(const key of ['partPick','edgePickTargets','facePickTargets'])delete canvas.dataset[key];for(const helper of selectionBoxes.values())helper.line.visible=true;if(notify)previous.options.end();scheduleDraw();}
   function endFacePick(notify=true){if(!facePick)return;const previous=facePick;facePick=undefined;clearTimeout(faceTargetsTimer);previous.overlay.dispose();gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;delete canvas.dataset.facePick;delete canvas.dataset.facePickTargets;if(notify)previous.end();scheduleDraw();}
-  function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.done(null);scheduleDraw();}
+  function cancelPointPick(){if(!pointPick)return;const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;previous.onGuide?previous.onGuide(null):previous.done(null);scheduleDraw();}
   // Poses and traces arrive together. Coalesce their invalidations into one
   // browser frame; synchronous rendering here drew the same scene twice.
   function showTraces(paths:TracePath[]){
@@ -259,9 +327,12 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
   }
   function snapMove(drag:object,dx:number,dy:number,z:number,ids:readonly string[],at:{clientX:number;clientY:number},free:boolean):[number,number]{
     if(!surfaceSnapEnabled||free){clearMoveSnap();return [dx,dy];}
-    if(moveSnapState.get(drag)!=='workplane'){
-      moveSnapState.set(drag,'workplane');
-      moveSnapper.begin(ids.flatMap(id=>bodyBox(id)??[]),[...meshes.keys()].filter(id=>!ids.includes(id)).flatMap(id=>bodyBox(id)??[]));
+    const key=`workplane:${guidesEpoch}:${z.toFixed(3)}`;
+    if(moveSnapState.get(drag)!==key){
+      moveSnapState.set(drag,key);
+      const plane={...WORKPLANE,distance:z};
+      const guideExtras=guidesVisible&&constructionGuides.length?guidesForPlane(constructionGuides,plane):undefined;
+      moveSnapper.begin(ids.flatMap(id=>bodyBox(id)??[]),[...meshes.keys()].filter(id=>!ids.includes(id)).flatMap(id=>bodyBox(id)??[]),plane,undefined,undefined,guideExtras);
     }
     const result=moveSnapper.adjust(dx,dy,(gizmo.isFine()?1:10)*worldPerPixel(camera.position.distanceTo(orbit.target)));
     showMoveSnap(result,{...WORKPLANE,distance:z},at);
@@ -274,12 +345,13 @@ export function mountViewport(container: HTMLElement, session: CadSession, onErr
       return [base[0]+dx,base[1]+dy,point[2]];
     }
     const frame=placementFrame(normal),plane:MoveSnapPlane={x:frame.x.toArray() as Vec3,y:frame.y.toArray() as Vec3,z:frame.z.toArray() as Vec3,distance:frame.z.dot(new THREE.Vector3(...point))};
-    const key=`face:${bodyId??''}:${plane.z.map(v=>v.toFixed(4)).join(',')}:${plane.distance.toFixed(3)}`;
+    const key=`face:${guidesEpoch}:${bodyId??''}:${plane.z.map(v=>v.toFixed(4)).join(',')}:${plane.distance.toFixed(3)}`;
     if(moveSnapState.get(drag)!==key){
       moveSnapState.set(drag,key);
       const tris=moveSurface.faceTriangles,face:MoveSnapFace|undefined=bodyId&&tris.length?{name:session.state.document.nodes[bodyId]?.name??bodyId,...coplanarFaceBoundary(tris,plane)}:undefined;
       const others=[...meshes.keys()].filter(id=>!ids.includes(id)&&(!face||id!==bodyId)).flatMap(id=>bodyBox(id)??[]);
-      moveSnapper.begin(ids.flatMap(id=>bodyBox(id)??[]),others,plane,base,face);
+      const guideExtras=guidesVisible&&constructionGuides.length?guidesForPlane(constructionGuides,plane):undefined;
+      moveSnapper.begin(ids.flatMap(id=>bodyBox(id)??[]),others,plane,base,face,guideExtras);
     }
     const [u,v]=projectToPlane(point,plane);
     const result=moveSnapper.adjust(u,v,(gizmo.isFine()?1:10)*worldPerPixel(camera.position.distanceTo(orbit.target)));
@@ -573,10 +645,38 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     if(pointPick&&e.button===0){
       pointerRay(e);scene.updateMatrixWorld(true);
       const hit=pointPick.draftPlane==='XY'?undefined:ray.intersectObjects([...meshes.values()],false)[0];
-      const ground=!hit&&pointPick.draftPlane?ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,0,1),0),new THREE.Vector3()):null;
+      const wpNormal=new THREE.Vector3(0,0,1).applyQuaternion(workplane.quaternion).normalize();
+      const wpPlane=new THREE.Plane().setFromNormalAndCoplanarPoint(wpNormal,workplane.position);
+      const ground=!hit&&(pointPick.draftPlane||pointPick.onGuide)?ray.ray.intersectPlane(pointPick.onGuide?wpPlane:new THREE.Plane(new THREE.Vector3(0,0,1),0),new THREE.Vector3()):null;
       if(hit||ground){
         const previous=pointPick;pointPick=undefined;if(cameraDrag)cameraDrag.gizmoEnabled=previous.gizmo;else gizmo.enabled=previous.gizmo;canvas.style.cursor=previous.cursor;
-        if(hit){const bodyId=[...meshes].find(([,mesh])=>mesh===hit.object)?.[0];previous.done(bodyId?{bodyId,point:hit.point.toArray() as Vec3,normal:hit.face!.normal.clone().transformDirection(hit.object.matrixWorld).toArray() as Vec3}:null);}
+        if(previous.onGuide){
+          const rawPoint=(hit?hit.point:ground!).toArray() as Vec3;
+          const normalVec=hit?hit.face!.normal.clone().transformDirection(hit.object.matrixWorld).normalize():wpNormal.clone();
+          const normal=normalVec.toArray() as Vec3;
+          const bodyId=hit?[...meshes].find(([,mesh])=>mesh===hit.object)?.[0]:undefined;
+          const bodyName=bodyId?session.state.document.nodes[bodyId]?.name??bodyId:undefined;
+          let boundary:{points:Vec3[];edges:[Vec3,Vec3][]}|undefined;
+          let edge:FaceEdgeHit|undefined;
+          if(hit){
+            const tris=extractCoplanarTriangles(hit.object as THREE.Mesh,normalVec,hit.point);
+            if(tris.length){
+              const frame=placementFrame(normal);
+              const plane:MoveSnapPlane={x:frame.x.toArray() as Vec3,y:frame.y.toArray() as Vec3,z:frame.z.toArray() as Vec3,distance:frame.z.dot(hit.point)};
+              boundary=coplanarFaceBoundary(tris,plane);
+              edge=nearestFaceEdge(rawPoint,boundary.edges,normal);
+            }
+          }
+          const camDist=Math.max(1e-3,new THREE.Vector3(...rawPoint).distanceTo(camera.position));
+          const snapped=snap3DPickPoint(rawPoint,ray.ray.origin.toArray() as Vec3,ray.ray.direction.toArray() as Vec3,{
+            guides:guidesVisible?constructionGuides:[],
+            facePoints:boundary?.points,
+            faceEdges:boundary?.edges,
+            toleranceMm:(e.altKey?0:12)*worldPerPixel(camDist),
+          });
+          canvas.dataset.guideSnap=snapped.kind;
+          previous.onGuide({point:snapped.point,normal,bodyId,bodyName,snapKind:snapped.kind,snapLabel:snapped.label,edge});
+        }else if(hit){const bodyId=[...meshes].find(([,mesh])=>mesh===hit.object)?.[0];previous.done(bodyId?{bodyId,point:hit.point.toArray() as Vec3,normal:hit.face!.normal.clone().transformDirection(hit.object.matrixWorld).toArray() as Vec3}:null);}
         else if(ground){const point=ground.toArray().map(v=>gridStep>0?Math.round(v/gridStep)*gridStep:v) as Vec3;previous.done({bodyId:'',point,normal:[0,0,1]});}
         scheduleDraw();
       }
@@ -1087,6 +1187,7 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
     visible(point:Vec3){camera.updateMatrixWorld();const p=new THREE.Vector3(...point),seen=p.clone().project(camera);return Math.abs(seen.x)<1&&Math.abs(seen.y)<1&&(partPick?partPointVisible(p):edgePointVisible(p));},
     get size(){return viewSize();},
     snapBodies(){return [...meshes.keys()].flatMap(id=>bodyBox(id)??[]);},
+    snapAxisExtras(){return guidesVisible&&constructionGuides.length?guideAxisTargets(constructionGuides):[];},
     get snapping(){return surfaceSnapEnabled;},
     showSnapGuide(line:readonly [Vec3,Vec3]|undefined){arrowSnapGuide?.dispose();arrowSnapGuide=line?createPreviewOverlay(scene,{positions:[],indices:[],lines:[[line[0],line[1]]]}):undefined;scheduleDraw();},
     showAxes,
@@ -1127,6 +1228,24 @@ let activeMode:'select'|'translate'|'rotate'|'scale'='select';
       }
       scheduleDraw();
     },
+    pickGuidePoint(done:(hit:GuidePickResult|null)=>void){
+      if(simulating)throw new Error(t('Reset simulation before placing guides'));
+      if(surfacePlacement.active)endPlacement();cancelPointPick();cancelTransform();
+      pointPick={done:()=>{},onGuide:done,gizmo:gizmo.enabled,cursor:canvas.style.cursor};
+      gizmo.enabled=false;canvas.style.cursor='crosshair';canvas.focus();scheduleDraw();
+      return cancelPointPick;
+    },
+    setConstructionGuides(guides:readonly ConstructionGuide[]){
+      constructionGuides=[...guides];guidesEpoch++;
+      renderConstructionGuides();
+    },
+    setGuidesVisible(visible:boolean){
+      if(guidesVisible===visible)return;
+      guidesVisible=visible;guidesEpoch++;
+      renderConstructionGuides();
+    },
+    get guidesVisible(){return guidesVisible;},
+    get constructionGuides():readonly ConstructionGuide[]{return constructionGuides;},
     pickDraftPoint(done:(point:Vec3|null)=>void,plane?:'XY'){
       if(simulating)throw new Error(t('Reset simulation before picking a drafting point.'));
       if(surfacePlacement.active)endPlacement();cancelPointPick();cancelTransform();

@@ -26,6 +26,8 @@ export interface HandleView {
  onDraw(listener:()=>void):()=>void;
  /** Bodies in the view that a length arrow can snap to (world boxes). */
  snapBodies?():readonly MoveSnapBody[];
+ /** Optional extra 3D snap targets (e.g. visible construction guide points and crossings). */
+ snapAxisExtras?():readonly AxisSnapTarget[];
  /** Whether snapping is enabled in the view (defaults to true). */
  readonly snapping?:boolean;
  /** Show or clear a 3D guide line while a tool arrow snaps. */
@@ -161,7 +163,7 @@ export function mountToolHandle(parent:HTMLElement,options:ToolHandleOptions){
  knob.onpointerdown=event=>{
   if(event.button!==0||held||!current)return;event.preventDefault();event.stopPropagation();
   knob.focus({preventScroll:true});knob.setPointerCapture(event.pointerId);
-  const snapTargets=options.unit==='mm'&&(current.perMm??1)===1&&view.snapBodies?bodiesAxisTargets(view.snapBodies()):undefined;
+  const snapTargets=options.unit==='mm'&&(current.perMm??1)===1&&view.snapBodies?bodiesAxisTargets(view.snapBodies(),view.snapAxisExtras?.()):undefined;
   const began=options.rest?.()??options.value(),px=current.on&&view.project(current.on(began));
   held={...(px?{px}:{}),id:event.pointerId,x:event.clientX,y:event.clientY,from:options.rest?.()??options.value(),before:options.value(),axis,scale:gain(current),value:options.value(),precision:precisionTracker([0,0,0]),snapTargets};
   layer.dataset.dragging='true';

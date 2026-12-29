@@ -213,7 +213,19 @@ export const editorStyle = `
 .section-offset-row{display:grid;grid-template-columns:auto 1fr 74px;align-items:center;gap:8px;font-size:12.5px}
 .section-offset-row input[type=number]{width:100%;min-height:32px;padding:2px 6px;border-radius:6px;border:1px solid #52677a;background:#0e1720;color:#e7edf5}
 .section-check{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;min-height:36px;padding:0 4px;cursor:pointer}
-@media(pointer:coarse){.loft-row button,.loft-chips button,.loft-row input,.loft-strength input,.align-row button,.align-panel-close,.section-check,.section-offset-row input[type=number]{min-height:44px}}
+.ruler-panel{left:auto;right:12px;bottom:56px;transform:none;width:min(320px,calc(100% - 20px))}
+.ruler-panel .align-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px}
+.ruler-panel .guide-modes button{flex:1 1 0;min-width:80px}
+.ruler-panel .guide-modes button[aria-pressed=true]{background:#2563eb;border-color:#60a5fa;color:#fff}
+.ruler-panel .guide-field{display:flex;align-items:center;gap:8px;flex:1 1 auto;font-size:12.5px}
+.ruler-panel .guide-field input{width:96px;min-height:34px;padding:2px 6px;border-radius:6px;border:1px solid #52677a;background:#0e1720;color:#e7edf5}
+.ruler-panel .guide-actions button{flex:1 1 auto}
+.ruler-panel .guide-bar{justify-content:space-between;border-top:1px solid #2b3f4f;padding-top:6px}
+.ruler-panel .guide-list{display:grid;gap:4px;max-height:110px;overflow:auto;border-top:1px solid #2b3f4f;padding-top:6px}
+.ruler-panel .guide-item{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:12px;color:#c7d6e4}
+.ruler-panel .guide-item-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ruler-panel .guide-item-remove{min-width:32px;min-height:32px;padding:0;font-size:15px}
+@media(pointer:coarse){.loft-row button,.loft-chips button,.loft-row input,.loft-strength input,.align-row button,.align-panel-close,.section-check,.section-offset-row input[type=number],.ruler-panel .guide-field input,.ruler-panel .guide-item-remove{min-height:44px}.ruler-panel .guide-item-remove{min-width:44px}}
 /* What lies under a long press, nearest first. */
 .part-list{position:absolute;z-index:8;display:flex;flex-direction:column;min-width:190px;max-width:calc(100% - 16px);max-height:60%;overflow:auto;padding:6px;border:1px solid #67757b;border-radius:12px;background:#17232ef2;box-shadow:0 6px 24px #0006}.part-list[hidden]{display:none}
 .part-list button{min-height:44px;padding:6px 12px;text-align:left;font-size:13px;border-color:transparent;background:transparent}.part-list button[aria-checked=true]{background:#3a352b;border-color:#b58e48}

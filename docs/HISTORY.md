@@ -11,6 +11,36 @@ Newest first.
 
 ## 2026-12-29
 
+### 3D tape-measure construction guides (P52)
+
+Added toggleable 3D construction guide lines and guide points as a pure view
+and sketch layout aid (no dummy bodies, no document version bump, and no undo
+history entries). `packages/editor/src/construction-guides.ts` provides pure
+edge-offset and face-offset builders (`nearestFaceEdge`,
+`guideLineOffsetFromEdge`, `guidePointOffsetFromFace`, `guidePointAlong`,
+`guideLineFromPoints`), 3D coplanar guide-line intersection detection, plane
+and sketch-frame projections (`guidesForPlane`, `guidesForSketchFrame`), and
+prioritized 3D pick snapping (`snap3DPickPoint`).
+
+The upgraded Tape Measure & Guides overlay (`packages/editor/src/ruler-panel.ts`,
+docked beside the model with 44 px coarse-pointer touch targets) supports three
+modes — **Measure** (two-point measurement with guide point / guide line
+creation), **Offset edge** (parallel guide line shifted inward/outward across a
+flat face from its nearest straight boundary edge), and **Offset face** (guide
+point offset along the face normal) — plus a persistent visibility toggle,
+per-guide removal, and Clear action. `toggle-guides` and `clear-guides` are
+also exposed in the View menu and Command Palette. Visible guides render as
+dashed cyan lines and amber 3D crosshairs with leader tails in the viewport and
+participate in 3D tape-measure picking, body drag move-snapping (workplane and
+sloped faces), 1D tool-handle axis snapping, and plane/face sketcher snapping.
+
+Verified locally: full build (`npm run build`), German translations
+(`npm run check:i18n`: 8,734 messages, 9,852 references), 12/12 unit tests
+(`tests/construction-guides.test.ts` and `tests/point-snap.test.ts`), 2/2
+Playwright E2E tests (`tests/browser/construction-guides.spec.ts`) on desktop
+`chromium` and emulated `ipad`, plus 3/3 regression checks in
+`tests/browser/move-snap.spec.ts`.
+
 ### Named mate connectors and motion preview (v119, P52)
 
 Named connectors attach to planar, cylindrical or conical faces, straight

@@ -65,7 +65,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 **P52. Parity: next gaps (S to M each, independent).** Scoped from auditing CrispCAD (v113–114) against Onshape, SketchUp and CrispWright (2026-12-28):
 - *Drawing detail views & center marks (Onshape, S):* magnified circular detail callouts plus automatic hole center marks and bolt-circle centerlines on exact 2D drawing sheets (PDF/SVG/DXF/DWG). **Done when** exact drawing tests and exports cover both.
-- *3D tape-measure construction guides (SketchUp, S):* toggleable 3D offset guide lines/points snapped from edges and faces for layout without adding dummy bodies (view/sketch aid). **Done when** snap + toggle + `ipad` tests pass.
 
 ### In work and waiting
 

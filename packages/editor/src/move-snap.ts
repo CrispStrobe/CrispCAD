@@ -28,9 +28,9 @@ export function boxAxisTargets(body:MoveSnapBody):AxisSnapTarget[]{
  for(const x of [x0,x1])for(const y of [y0,y1])for(const z of [z0,z1])corners.push({at:[x,y,z],kind:'corner',label:t`corner of ${body.name}`});
  return [...corners,{at:[(x0+x1)/2,(y0+y1)/2,(z0+z1)/2],kind:'middle',label:t`middle of ${body.name}`}];
 }
-/** 3D targets of all bodies in the view plus the origin, for `snapAlongAxis`. */
-export function bodiesAxisTargets(bodies:readonly MoveSnapBody[]):AxisSnapTarget[]{
- return [...bodies.flatMap(boxAxisTargets),{at:[0,0,0],kind:'origin',label:t('the origin')}];
+/** 3D targets of all bodies in the view plus the origin (and optional 3D guide targets), for `snapAlongAxis`. */
+export function bodiesAxisTargets(bodies:readonly MoveSnapBody[],extra:readonly AxisSnapTarget[]=[]):AxisSnapTarget[]{
+ return [...extra,...bodies.flatMap(boxAxisTargets),{at:[0,0,0],kind:'origin',label:t('the origin')}];
 }
 
 /** The targets of a box seen from above: corners, the middles of its sides and its middle, with its sides as edges. */
@@ -122,7 +122,7 @@ export function createMoveSnap(){
    * millimetres. When `plane` and `base` are given, `own` is relative to `base` on `plane` (so `adjust(u, v, tol)` takes
    * the pointer's `(u, v)` on `plane` and returns the snapped `(u, v)`).
    */
-  begin(moved:readonly MoveSnapBody[],others:readonly MoveSnapBody[],onPlane?:MoveSnapPlane,base?:Vec3,face?:MoveSnapFace){
+  begin(moved:readonly MoveSnapBody[],others:readonly MoveSnapBody[],onPlane?:MoveSnapPlane,base?:Vec3,face?:MoveSnapFace,extra?:{readonly points:readonly SnapTarget[];readonly edges:readonly [Point2,Point2][]}){
    memory=[];plane=onPlane??WORKPLANE;
    if(!moved.length){own=[];return;}
    const min=[0,1].map(i=>Math.min(...moved.map(b=>b.min[i]))),max=[0,1].map(i=>Math.max(...moved.map(b=>b.max[i])));
@@ -131,8 +131,8 @@ export function createMoveSnap(){
    const faceScene=face?faceTargetsInPlane(face,plane):undefined;
    const bodyScenes=others.map(b=>boxTargetsInPlane(b,plane));
    const origin=projectToPlane([0,0,0],plane);
-   points=[...(faceScene?.points??[]),...bodyScenes.flatMap(s=>s.points),{at:origin,kind:'origin',label:t('the origin')}];
-   edges=[...(faceScene?.edges??[]),...bodyScenes.flatMap(s=>s.edges)];
+   points=[...(extra?.points??[]),...(faceScene?.points??[]),...bodyScenes.flatMap(s=>s.points),{at:origin,kind:'origin',label:t('the origin')}];
+   edges=[...(extra?.edges??[]),...(faceScene?.edges??[]),...bodyScenes.flatMap(s=>s.edges)];
   },
   /** A proposed move (or plane `(u, v)` when begun with `base`), and the move after snapping. `tolerance` in mm. */
   adjust(dx:number,dy:number,tolerance:number):MoveSnapResult{
