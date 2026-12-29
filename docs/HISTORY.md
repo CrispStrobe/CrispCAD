@@ -11,6 +11,22 @@ Newest first.
 
 ## 2026-12-29
 
+### Publish the standalone web editor with document 113 (P51)
+
+The [web app](https://crispstrobe.github.io/CrispCAD/) serves CrispCAD
+`7c46e3a9` from Pages commit `7da8091e`. Kaggle CPU built the 993-file
+snapshot. The German catalogue check and 40 focused tests passed.
+The build reported warnings about chunk sizes and modules imported both
+statically and dynamically.
+
+A single shared Chromium worker on the verification server passed all
+22 desktop and emulated iPad checks for mesh repair, build plates,
+face sketches, exact STEP, offline editing and WebGL recovery. The editor
+and service worker also passed under the `/CrispCAD/` path.
+The public HTML, service worker and main JavaScript matched the staged
+files byte for byte. Chromium opened the live editor with its service
+worker active. The previous Pages snapshot is saved on PortableSSD.
+
 ### CrispWright document 113 integration (P51)
 
 [CrispWright draft #3057](https://github.com/CrispStrobe/crispwright/pull/3057)

@@ -45,7 +45,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 | Order | Task | Note |
 |---|---|---|
-| 1 | P51 the current `main` to TestFlight, the web app and CrispWright | S |
+| 1 | P51 the current `main` to TestFlight and CrispWright | S |
 | 2 | P52 parity with Onshape and SketchUp | S to M each |
 | 3 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
 | 4 | P37 printed joints | waiting for test prints |
@@ -59,9 +59,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 
 ### Next
 
-**P51. Publish the current `main` (S).** Three independent parts cover the web app, TestFlight and the editor in CrispWright.
+**P51. Publish the current `main` (S).** Two parts remain for TestFlight and the editor in CrispWright.
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
-- *Web app:* `npm run deploy:pages` ([RELEASING.md](RELEASING.md)).
 - *CrispWright* — follow the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09) for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) and the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058). Check the browser results against the merge candidates and rerun affected checks after integration changes. The hosted CAD browser jobs require the `ci:browser` label. Update the table above when the SDK reaches CrispWright `main`.
 
 **P52. Parity: next gaps (S to M each, independent).** Scoped from auditing CrispCAD (v113) against Onshape, SketchUp and CrispWright (2026-12-28):
