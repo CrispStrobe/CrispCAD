@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-29
 
+### Two-axis linear body patterns (v115, P52)
+
+The Pattern tool, terminal and CLI can create a retained grid on two
+distinct axes. The two counts include the original position, and the
+grid supports up to 64 instances. Each count and spacing accepts a
+formula. The grid retains face references by row and column when an
+axis count changes. Single rows keep their existing document version
+and face names.
+
+The sample `pattern "Pin" linear x 3 12 grid y 2 -14` produced six
+4 × 6 × 8 mm blocks in both kernels. The bounds were
+[-2, -17, -4] to [26, 3, 4] mm, and the volume was 1,152 mm³.
+All 45 focused unit and CLI tests passed. The CLI saved the v115
+grid, and the real CrispWright SB3 writer and loader preserved the 75
+document versions from 41 to 115. The production standalone build and
+all ten pattern scenarios on desktop and emulated iPad Chromium passed.
+
+The first package checks caught a missing v115 type entry and a
+circular import in face naming. The build needed a larger Node heap on
+the verification server. The first browser run passed the eight
+existing cases. Both new grid cases passed after the spec selected the
+second-axis combobox by its accessible role and name.
+
+Implementation commit `d534fec0`.
+
 ### CrispWright document 114 integration (P51)
 
 The CAD SDK draft pinned CrispCAD `cd826f7e` with 957 verified assets.

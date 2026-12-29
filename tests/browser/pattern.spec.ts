@@ -108,7 +108,7 @@ test('pattern a body on two axes, save the grid and Undo once',async({page,hasTo
  const second=tool.getByRole('checkbox',{name:'Second direction'});
  const mode=tool.getByLabel('Pattern type');
  const axis=tool.getByLabel('Pattern axis');
- const axis2=tool.getByLabel('Second axis',{exact:true});
+ const axis2=tool.getByRole('combobox',{name:'Second axis',exact:true});
  const count2=tool.getByLabel('Second-axis instances');
  const spacing2=tool.getByLabel('Second-axis spacing (mm)',{exact:true});
  const spacing=tool.getByLabel('Spacing (mm)',{exact:true});

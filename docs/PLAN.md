@@ -1,4 +1,4 @@
-# Plan: open tasks (checkpoint 2026-12-28)
+# Plan: open tasks (checkpoint 2026-12-29)
 
 This is the entry point for whoever continues. Read this file, then the repo's `AGENTS.md`. It holds only open, scoped
 tasks; finished work, commits and measurements are in [HISTORY.md](HISTORY.md) (a finished task keeps its P-number
@@ -11,8 +11,8 @@ document versions: [PARAMETRIC-MODEL.md](PARAMETRIC-MODEL.md#document-versions).
 | Repo | Current state |
 |---|---|
 | crispcad-kernel-lab (`~/code/crispcad-kernel-lab`, branch `develop`) | `develop` at `bc774ba5`; released kernel `@crispcad/exact-kernel` **0.1.25** (built from `CrispStrobe/smlibpy@f50fda97`, `offsetFaces`, variable-radius fillets, P26b `.brep` shared-face fix, exact mitred creased-sheet `thicken`); catalog 2,402 CC0 models; ratchets green. |
-| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **114** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
-| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of versions 110–114. |
+| CrispCAD (`~/code/CrispCAD`, `main`) | Release **0.2.0** (`560901b8`, document version 109); `main` has document version **115** (one constant: `packages/core/src/document-version.ts`). TestFlight has build 48 (`9040910e`, version 0.2.0, document version 109). Full vitest (338/338) and full browser pass (1,062 tests) completed on `6c889f35` (HISTORY.md). |
+| CrispWright (`~/code/local/lite-work`, `main`) | Pins CrispCAD **9040910e** (after release 0.2.0, document version 109, #3023, merged 2026-12-26). It cannot open projects of versions 110–115. |
 
 ## Rules for every task
 
@@ -64,7 +64,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 - *CrispWright* — follow the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09) for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) and the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058). Check the browser results against the merge candidates and rerun affected checks after integration changes. The hosted CAD browser jobs require the `ci:browser` label. Update the table above when the SDK reaches CrispWright `main`.
 
 **P52. Parity: next gaps (S to M each, independent).** Scoped from auditing CrispCAD (v113–114) against Onshape, SketchUp and CrispWright (2026-12-28):
-- *2D grid & sketch-point body patterns (Onshape/SketchUp, S):* allow a second direction (`axis2`, `count2`, `spacing2`) on linear patterns and point-driven copies from a sketch so bolt-hole grids and irregular fastener layouts are one feature. **Done when** both kernels agree and Pattern tool + CLI + `ipad` tests pass.
+- *Sketch-point body patterns (Onshape/SketchUp, S):* place retained copies at chosen sketch points for irregular fastener layouts and update their positions when the points move. **Done when** both kernels agree and the Pattern tool, CLI and `ipad` tests pass. [Parametric model](PARAMETRIC-MODEL.md#document-versions).
 - *One-gesture face boundary offset & pull (SketchUp, S):* pick a flat face, offset its outer boundary loop inward/outward, and extrude or cut a lip/recess in one tool step without leaving the 3D view. **Done when** exact + Manifold meshes match, Undo is one step, and `ipad` touch tests pass.
 - *Revolve about a construction line & face-sketch revolve (Onshape, S):* pick a construction line inside a sketch as the revolve axis instead of only a numeric `axisOffset`, and allow revolving a closed sketch drawn on a flat face. **Done when** both kernels agree with unit + `ipad` tests.
 - *Reusable mate connectors & live mate scrubber (Onshape/CrispWright, M):* named local mate frames anchored to faces/edges/holes (with offset & rotation) plus a direct slider in the Assemblies panel to scrub revolute/slider mates across their `[min, max]` limits without starting full physics. **Done when** mates survive face edits and scrubber previews clearances on `chromium` + `ipad`.
