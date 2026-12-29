@@ -66,7 +66,7 @@ import {documentUsesCurvedSketches,documentUsesFacePathFrames,FACE_SKETCH_DOCUME
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsDirectFaceVersion,needsExactDraftVersion,needsMoveFacesVersion,isDomeOrSplit,needsOffsetFaceVersion,needsVariableFilletVersion} from './exact-feature.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,MATE_CONNECTOR_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,exactFaceName,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -75,8 +75,10 @@ import type {ExactBodyData,ExactBodyEntry} from './exact-body.js';
 import type {ExactFeature,ExactFeatureDisplay,ExactFeatureSettings} from './exact-feature.js';
 import {replaceFeatureBySource} from './exact-feature-remove.js';
 import {INSTANCE_DOCUMENT_VERSION,MAX_INSTANCES,leadsTo,materializeInstance,retargetedPlacement} from './instances.js';
-import {MATE_KINDS_DOCUMENT_VERSION,copiedMates,mateDocumentVersion,remapMateFaces} from './mates.js';
+import {MATE_KINDS_DOCUMENT_VERSION,checkMates,copiedMateConnectors,copiedMates,isMotionMateKind,mateDocumentVersion,remapAssemblyMateNames} from './mates.js';
 import type {AssemblyMate} from './mates.js';
+import {checkMateConnectors} from './mate-connectors.js';
+import type {MateConnector} from './mate-connectors.js';
 function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,existing:readonly CadJoint[]):CadJoint[]{const result:CadJoint[]=[];for(const joint of joints){const next={...structuredClone(joint),id:newId(),bodyA:ids.get(joint.bodyA)!,bodyB:ids.get(joint.bodyB)!};if(next.control&&[...existing,...result].some(j=>j.control?.port===next.control!.port))next.control={port:allocateMotorPort([...existing,...result])};result.push(next);}
  // Gear meshes follow their copied partner; a partner outside the copy is dropped.
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
@@ -91,7 +93,7 @@ const applyFaceFrames=(d:CadDocument,frames?:ReadonlyMap<string,SketchFaceFrame>
     }
   }
 };
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112 | 113 | 114 | 115 | 116 | 117 | 118){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112 | 113 | 114 | 115 | 116 | 117 | 118 | 119){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -303,10 +305,14 @@ function insertFragment(d:CadDocument,source:CadDocument,placeRoot:(root:SolidNo
           const views=(source.assembly.views??[]).map(v=>({...structuredClone(v),id:newId(),steps:v.steps.map(step=>({...structuredClone(step),id:newId(),...(step.group!==undefined?{group:groupIds.get(step.group)!}:{}),...(step.bodies?{bodies:step.bodies.map(b=>ids.get(b)!)}:{})}))}));
           d.assembly={...a,groups:[...(a.groups??[]),...source.assembly.groups.map(g=>({...structuredClone(g),id:groupIds.get(g.id)!,members:g.members.map(m=>ids.get(m)!),...(g.parent!==undefined?{parent:groupIds.get(g.parent)!}:{})}))],...(views.length?{views:[...(a.views??[]),...views]}:{})};
         }
-        // Mates come along with both their bodies (renumbered, face names following the copies).
-        if(source.assembly?.mates?.length){
-          const a=d.assembly??{version:1 as const};
-          d.assembly={...a,mates:[...(a.mates??[]),...copiedMates(source.assembly.mates,ids,newId)]};
+        // Connectors and mates come along with their bodies, remapped to the new copies.
+        if(source.assembly?.mates?.length||source.assembly?.connectors?.length){
+          const a=d.assembly??{version:1 as const},connectors=source.assembly.connectors??[];
+          const refs=new Map(connectors.map(c=>[c.id,newId()]));
+          d.assembly={...a,
+            ...(connectors.length?{connectors:[...(a.connectors??[]),...copiedMateConnectors(connectors,ids,refs)]}:{}),
+            ...(source.assembly.mates?.length?{mates:[...(a.mates??[]),...copiedMates(source.assembly.mates,ids,newId,refs)]}:{}),
+          };
         }
         // Building steps and LDraw part numbers come along (an LDraw import, a project inserted into another).
         if(source.instructions)d.instructions=mergeInstructions(d.instructions,source.instructions,ids,newId);
@@ -378,7 +384,7 @@ function followInstanceSources(d:CadDocument,before:CadDocument){
       if(inPlace&&!leadsTo(d,user!.id,id)){d.nodes[id]={...node,source:user!.id,transform:retargetedPlacement(node.transform,source.transform)};continue;}
     }
     const map=materializeInstance(d,id,source?d:before,newId);renameToolFaces(d,id,map);
-    if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};
+    if(d.assembly)d.assembly=remapAssemblyMateNames(d.assembly,id,old=>map.get(old));
   }
 }
 /** A quick look before compiling: only sources that say `fit "` can name a fit. */
@@ -748,8 +754,26 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit('Unlink instances',d=>{
         const chosen=[...new Set(ids)];
         if(!chosen.length||!chosen.every(id=>d.nodes[id]?.kind==='instance'))throw new Error(t('Select linked instances'));
-        for(const id of chosen){const map=materializeInstance(d,id,d,newId);renameToolFaces(d,id,map);if(d.assembly?.mates?.length)d.assembly={...d.assembly,mates:remapMateFaces(d.assembly.mates,id,old=>map.get(old))};}
+        for(const id of chosen){const map=materializeInstance(d,id,d,newId);renameToolFaces(d,id,map);if(d.assembly)d.assembly=remapAssemblyMateNames(d.assembly,id,old=>map.get(old));}
         return chosen;
+      });
+    },
+    /** Adds, edits or removes named connectors without changing the modelled pose. */
+    setMateConnectors(title:string,connectors:readonly MateConnector[]){
+      commit(title,d=>{
+        const assembly=assemblyOf(d),byId=new Map(connectors.map(connector=>[connector.id,connector.body]));
+        for(const mate of assembly.mates??[])for(const side of [mate.a,mate.b]){
+          if('connector' in side&&byId.get(side.connector)!==side.body)
+            throw new Error(t('Delete the mate that uses this connector before removing it or changing its body.'));
+        }
+        const next:AssemblyDesign={...assembly};
+        if(connectors.length){
+          upgradeModelFeatures(d,MATE_CONNECTOR_DOCUMENT_VERSION);
+          checkMateConnectors(d,connectors,why=>{throw new Error(why);});
+          next.connectors=structuredClone([...connectors]);
+        }
+        else delete next.connectors;
+        d.assembly=next;
       });
     },
     /** Replaces the mates (document version 51) and moves bodies to the placements solved for them,
@@ -757,6 +781,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
     setMates(title:string,mates:readonly AssemblyMate[],placements:readonly {id:string;transform:Transform}[]=[]){
       commit(title,d=>{
         if(mates.length)upgradeModelFeatures(d,mateDocumentVersion(mates));
+        if(mates.some(m=>isMotionMateKind(m.kind)))checkMates(d,mates,why=>{throw new Error(why);});
         const a=assemblyOf(d),next:AssemblyDesign={...a};
         if(mates.length)next.mates=structuredClone([...mates]);else delete next.mates;
         d.assembly=next;

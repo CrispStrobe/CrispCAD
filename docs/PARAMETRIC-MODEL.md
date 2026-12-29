@@ -810,6 +810,16 @@ plane, or flat face, and may revolve any closed sketch drawn on a flat face
 revolutions with numeric `axisOffset` on principal or datum planes remain below
 version 118.
 
+**Version 119 adds named mate connectors and motion mates.**
+`assembly.connectors` stores a stable connector ID, name, owning body, exact
+`{face}` or `{edge}` anchor, local `offset` in millimetres, and local XYZ
+`rotation` in degrees. A `revolute` or `slider` mate stores its two sides as
+`{body, connector}` and a signed `min` and `max`. The owning faces and edges
+are resolved from the current exact geometry. Connected body IDs and anchor
+names are remapped on paste. When an exact edit wraps the owning body, the
+connector follows it and keeps its anchor name. Preview positions are
+transient and do not enter history.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

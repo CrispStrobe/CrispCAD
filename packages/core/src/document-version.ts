@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 /** The newest document version this code reads and writes: the one place to raise it (with the type of
  * CadDocument.version). Readers of a project, its model source included, accept everything up to it. */
-export const LATEST_DOCUMENT_VERSION=118;
+export const LATEST_DOCUMENT_VERSION=119;
 /** Document version that introduces per-body collision proxy modes and explicit collision pair exclusions. */
 export const COLLISION_PROXY_DOCUMENT_VERSION = 80 as const;
 /** Document version that introduces four-boundary-curve Coons surface patches (`from: 'coons'`). */
@@ -80,4 +80,6 @@ export const POINT_PATTERN_DOCUMENT_VERSION = 116 as const;
 export const FACE_BOUNDARY_PULL_DOCUMENT_VERSION=117 as const;
 /** Revolutions can turn about a construction line inside a sketch and can revolve a closed sketch drawn on a flat face. */
 export const REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION = 118 as const;
+/** Reusable exact face and edge connectors, and revolute and slider mates that refer to them. */
+export const MATE_CONNECTOR_DOCUMENT_VERSION=119 as const;
 export const isDocumentVersion=(value:unknown,oldest=1):boolean=>Number.isInteger(value)&&(value as number)>=oldest&&(value as number)<=LATEST_DOCUMENT_VERSION;

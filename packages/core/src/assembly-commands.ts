@@ -15,10 +15,13 @@ import type {PlanetaryFixed,PlanetaryOptions} from './planetary.js';
 import {newId} from './document.js';
 import {billOfMaterials,bomCsv,bomMarkdown,formatBom} from './bom.js';
 import type {CadJoint} from './physics.js';
-import {MATE_KINDS,formatMateFaces,formatMateSolution,listMates,matedBodies,mateLabel,mateSideName,sessionMates,solveMates} from './mates.js';
+import {MATE_KINDS,checkMotionMateLimits,formatMateFaces,formatMateSolution,isMotionMateKind,listMates,matedBodies,mateLabel,mateSideName,sessionMates,solveMates} from './mates.js';
 import type {AssemblyMate,MateBodyFaces,MateKind} from './mates.js';
+import {resolveMateConnector} from './mate-connectors.js';
+import type {MateConnector} from './mate-connectors.js';
 import type {ExactCommandHost} from './exact-commands.js';
-import {formatEdgeReference,parseEdgeReference} from './exact-edge-references.js';
+import {formatEdgeReference,isExactFaceName,parseEdgeReference} from './exact-edge-references.js';
+import {chooseFace} from './face-sketch-commands.js';
 
 /** What assembly commands need from their host beyond the session: evaluated body bounds (for
  * `explode auto`) and the mechanism check (Manifold, in the geometry worker or thread). */
@@ -235,6 +238,72 @@ export function parseAssemblyCommand(session:CadSession,name:string,tail:string)
   const mates=doc.assembly?.mates??[];
   if(!tokens.length)return {invocation:'mate',edits:false,run:s=>listMates(s.state.document)};
   const action=lower[0];
+  const connectors=doc.assembly?.connectors??[];
+  const connectorFrom=(query:string,owner?:string)=>{
+   const available=connectors.filter(c=>!owner||c.body===owner),id=available.find(c=>c.id===query);
+   if(id)return id;
+   const named=available.filter(c=>c.name===query);
+   if(named.length!==1)throw new Error(t`Choose a mate connector by ID or unique name: ${query}`);
+   return named[0];
+  };
+  if(action==='connector'){
+   const usage=()=>new Error(t('Usage: mate connector [add "name" "body" face|edge <name or number> [offset X,Y,Z] [rotate X,Y,Z] | delete <connector>]'));
+   if(tokens.length===1)return {invocation:'mate connector',edits:false,run:()=>connectors.length
+    ?connectors.map(c=>`${doc.nodes[c.body].name} · ${c.name} · ${'face' in c.anchor?c.anchor.face:c.anchor.edge} · ${c.id}`).join('\n')
+    :t('No mate connectors yet.')};
+   if(lower[1]==='delete'){
+    if(tokens.length!==3)throw usage();
+    const connector=connectorFrom(words[2]);
+    return {invocation:`mate connector delete ${quote(connector.id)}`,edits:true,run:s=>{
+     s.setMateConnectors('Delete mate connector',(s.state.document.assembly?.connectors??[]).filter(c=>c.id!==connector.id));
+     return t`Deleted mate connector ${connector.name}.`;
+    }};
+   }
+   if(lower[1]!=='add'||tokens.length<6||!['face','edge'].includes(lower[4]))throw usage();
+   const label=words[2].trim(),[body]=bodiesFrom(session,tokens.slice(3,4)),kind=lower[4],ref=words[5];
+   let offset:Vec3=[0,0,0],rotation:Vec3=[0,0,0];
+   const options=new Set<string>();
+   for(let i=6;i<tokens.length;i+=2){
+    const option=lower[i],parts=words[i+1]?.split(',');
+    if(!['offset','rotate'].includes(option)||options.has(option)||parts?.length!==3)throw usage();
+    options.add(option);
+    const vector=parts.map(commandNumber) as Vec3;
+    if(option==='offset')offset=vector;else rotation=vector;
+   }
+   const line=(anchor:string)=>`mate connector add ${quote(label)} ${quote(body)} ${kind} ${quote(anchor)} offset ${offset.join(',')} rotate ${rotation.join(',')}`;
+   const command:AssemblyCommand={invocation:line(ref),edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
+    const current=s.state.document,found=await mateFaces(current,[body],exact,signal),owner=found.find(b=>b.id===body);
+    const numbered=/^\d+$/.test(ref),number=Number(ref);
+    let name=kind==='face'?(numbered?owner?.faces[number-1]?.name:owner?.faces.find(f=>f.name===ref)?.name):
+     owner?.edges?.find(e=>numbered?e.number===number:e.name===ref)?.name;
+    if(!name&&kind==='face'&&!numbered&&!isExactFaceName(ref)&&owner)name=chooseFace(current,body,owner.faces,ref).name;
+    if(!name)throw new Error(t`Cannot find the connector anchor ${ref} on ${current.nodes[body].name}.`);
+    const connector:MateConnector={id:newId(),name:label,body,anchor:kind==='face'?{face:name}:{edge:name},offset,rotation};
+    resolveMateConnector(current,connector,found);
+    if(s.state.document!==current)throw new Error(t('The design changed before this edit could be applied.'));
+    const canonical=line(name);command.invocation=canonical;
+    (record??((_line,commit)=>commit()))(canonical,()=>s.setMateConnectors('Add mate connector',[...(current.assembly?.connectors??[]),connector]));
+    return t`Saved mate connector ${label} (${connector.id}).`;
+   }};
+   return command;
+  }
+  if(isMotionMateKind(action)){
+   const range=/^(.+?)\.\.(.+)$/.exec(words[1]??'');
+   if(tokens.length!==6||!range)throw new Error(t('Usage: mate revolute|slider <min>..<max> "A" <connector> "B" <connector>'));
+   const [min,max]=checkMotionMateLimits(action,commandNumber(range[1]),commandNumber(range[2]));
+   const [a]=bodiesFrom(session,tokens.slice(2,3)),[b]=bodiesFrom(session,tokens.slice(4,5));
+   if(a===b)throw new Error(t('a mate joins two different bodies'));
+   const first=connectorFrom(words[3],a),second=connectorFrom(words[5],b);
+   const invocation=`mate ${action} ${min}..${max} ${quote(a)} ${quote(first.id)} ${quote(b)} ${quote(second.id)}`;
+   return {invocation,edits:true,async:true,run:async(s,_host,signal,record,exact)=>{
+    const current=s.state.document,revision=s.state.revision,list=await sessionMates(s,(doc,ids)=>mateFaces(doc,ids,exact,signal));
+    const mate:AssemblyMate={id:newId(),kind:action,a:{body:a,connector:first.id},b:{body:b,connector:second.id},min,max};
+    const next=[...list,mate],solution=solveMates(current,next,await mateFaces(current,matedBodies(next),exact,signal));
+    if(s.state.revision!==revision)throw new Error(t('The model changed while the mates were solved. Run mate solve again.'));
+    (record??((_line,commit)=>commit()))(invocation,()=>s.setMates('Add mate',next,solution.placements));
+    return formatMateSolution(s.state.document,next,solution);
+   }};
+  }
   if(action==='delete'){
    if(tokens.length!==2)throw new Error(t('Usage: mate delete <number|id>'));
    const mate=mates.find(m=>m.id===words[1])??(/^\d+$/.test(words[1])?mates[Number(words[1])-1]:undefined);

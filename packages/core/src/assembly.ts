@@ -14,6 +14,8 @@ import {localToWorldPoint,rotatePoint} from './simulation.js';
 import {evaluateParameters} from './parameters.js';
 import {checkGroundedBodies,checkMates,prunedMates} from './mates.js';
 import type {AssemblyMate} from './mates.js';
+import {canOwnMateConnector,checkMateConnectors} from './mate-connectors.js';
+import type {MateConnector} from './mate-connectors.js';
 import {modelInputs} from './document.js';
 import {materializeInstance} from './instances.js';
 
@@ -60,6 +62,8 @@ export interface AssemblyDesign {
  suppressed?:string[];
  /** Document version 51: coincident, concentric and distance mates between named faces (mates.ts). */
  mates?:AssemblyMate[];
+ /** Document version 119: named frames attached to exact faces or edges. */
+ connectors?:MateConnector[];
  /** Document version 53: bodies the mates never move (each connected set of mated bodies without
   * one keeps the first body of its first mate in place). */
  grounded?:string[];
@@ -78,7 +82,7 @@ export function checkAssembly(doc:CadDocument){
  const fail=(why:string):never=>{throw new Error(t`Invalid assembly: ${why}`);};
  if(doc.version<ASSEMBLY_DOCUMENT_VERSION)fail(t('assemblies require document version 50'));
  if(!record(a)||a.version!==1)fail(t('unknown assembly format'));
- const known=new Set(Object.keys(a));for(const key of known)if(!['version','groups','views','configurations','active','suppressed','mates','grounded'].includes(key))fail(t`unknown field ${key}`);
+ const known=new Set(Object.keys(a));for(const key of known)if(!['version','groups','views','configurations','active','suppressed','mates','grounded','connectors'].includes(key))fail(t`unknown field ${key}`);
  const roots=new Set(doc.roots);
  const bodyList=(list:unknown,what:string)=>{if(!Array.isArray(list)||list.length>2000||new Set(list).size!==list.length||!list.every(id=>typeof id==='string'&&roots.has(id)))fail(t`${what} must list existing top-level bodies once each`);return list as string[];};
  const groups=new Map<string,AssemblyGroup>();
@@ -127,8 +131,39 @@ export function checkAssembly(doc:CadDocument){
  }
  if(a.active!==undefined&&!a.configurations?.some(c=>c.id===a.active))fail(t('the active configuration does not exist'));
  if(a.suppressed!==undefined)bodyList(a.suppressed,t('suppressed bodies'));
+ if(a.connectors!==undefined)checkMateConnectors(doc,a.connectors,fail);
  if(a.mates!==undefined)checkMates(doc,a.mates,fail);
  if(a.grounded!==undefined)checkGroundedBodies(doc,a.grounded,fail);
+}
+
+/** Keep a connector on the same named geometry when an exact step consumes its body.
+ * The current kernel must still resolve that same face or edge when solving the mate. */
+export function followAssemblyConnectors(doc:CadDocument):void{
+ const assembly=doc.assembly;
+ if(!assembly?.connectors?.some(connector=>!doc.roots.includes(connector.body)))return;
+ const parent=new Map<string,string|null>();
+ for(const root of doc.roots){
+  if(!canOwnMateConnector(doc,root))continue;
+  for(let id=root,depth=0;depth<100;depth++){
+   const n=doc.nodes[id];
+   if(n?.kind!=='exact-feature')break;
+   id=n.source;
+   parent.set(id,parent.has(id)&&parent.get(id)!==root?null:root);
+  }
+ }
+ const owners=new Map<string,string>(),connectors=assembly.connectors.map(c=>{
+  const next=doc.roots.includes(c.body)?undefined:parent.get(c.body);
+  if(!next)return c;
+  owners.set(c.body,next);
+  return {...c,body:next};
+ });
+ if(!owners.size)return;
+ doc.assembly={...assembly,connectors};
+ if(assembly.mates){
+  const side=(s:AssemblyMate['a'])=>'connector' in s&&owners.has(s.body)?{...s,body:owners.get(s.body)!}:s;
+  doc.assembly.mates=assembly.mates.map(m=>({...m,a:side(m.a),b:side(m.b)}));
+ }
+ if(assembly.grounded)doc.assembly.grounded=[...new Set(assembly.grounded.map(id=>owners.get(id)??id))];
 }
 
 /** Drops references to bodies that are no longer top-level (deleted, combined), and groups and
@@ -143,8 +178,11 @@ export function prunedAssembly(doc:Pick<CadDocument,'roots'|'parametric'>&{assem
  const ids=new Set(groups.map(g=>g.id));groups=groups.map(g=>g.parent&&!ids.has(g.parent)?(({parent:_p,...rest})=>rest)(g):g);
  const views=(a.views??[]).map(v=>({...v,steps:v.steps.flatMap(s=>s.group!==undefined?(ids.has(s.group)?[s]:[]):(()=>{const bodies=keep(s.bodies??[]);return bodies.length?[{...s,bodies}]:[];})())}));
  const configurations=(a.configurations??[]).map(c=>({...c,parameters:Object.fromEntries(Object.entries(c.parameters).filter(([name])=>Object.hasOwn(params,name))),suppressed:keep(c.suppressed)}));
- const suppressed=keep(a.suppressed??[]),mates=prunedMates(a.mates??[],roots),grounded=keep(a.grounded??[]);
- const next:AssemblyDesign={version:1,...(groups.length?{groups}:{}),...(views.length?{views}:{}),...(configurations.length?{configurations}:{}),...(a.active&&configurations.some(c=>c.id===a.active)?{active:a.active}:{}),...(suppressed.length?{suppressed}:{}),...(mates.length?{mates}:{}),...(grounded.length?{grounded}:{})};
+ const connectors=(a.connectors??[]).filter(connector=>roots.has(connector.body));
+ const connectorIds=new Set(connectors.map(connector=>connector.id));
+ const suppressed=keep(a.suppressed??[]),grounded=keep(a.grounded??[]);
+ const mates=prunedMates(a.mates??[],roots).filter(mate=>[mate.a,mate.b].every(side=>!('connector' in side)||connectorIds.has(side.connector)));
+ const next:AssemblyDesign={version:1,...(groups.length?{groups}:{}),...(views.length?{views}:{}),...(configurations.length?{configurations}:{}),...(a.active&&configurations.some(c=>c.id===a.active)?{active:a.active}:{}),...(suppressed.length?{suppressed}:{}),...(mates.length?{mates}:{}),...(connectors.length?{connectors}:{}),...(grounded.length?{grounded}:{})};
  return Object.keys(next).length>1?next:undefined;
 }
 

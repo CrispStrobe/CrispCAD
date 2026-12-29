@@ -28,20 +28,28 @@ import {bodyShapeKey} from './document.js';
 import type {CadDocument,Transform,Vec3} from './document.js';
 import {isExactFaceName,exactFaceNameIds,formatEdgeReference,parseEdgeReference,isOldFaceName} from './exact-edge-references.js';
 import {composeRigid,rigidOf,transformOf} from './instances.js';
+import {MATE_CONNECTOR_DOCUMENT_VERSION} from './document-version.js';
+import {resolveMateConnector} from './mate-connectors.js';
+import type {MateConnector} from './mate-connectors.js';
+import type {AssemblyDesign} from './assembly.js';
+import type {FaceFrame} from './face-sketch.js';
 import type {RigidPlacement} from './instances.js';
 
 export const MATE_DOCUMENT_VERSION=51;
 /** Angle, tangent, edge-coincident and symmetric mates, limits and grounded bodies. */
 export const MATE_KINDS_DOCUMENT_VERSION=53;
-export type MateKind='coincident'|'concentric'|'distance'|'angle'|'tangent'|'edge-coincident'|'symmetric';
-export const MATE_KINDS:readonly MateKind[]=Object.freeze(['coincident','concentric','distance','angle','tangent','edge-coincident','symmetric']);
+export type MotionMateKind='revolute'|'slider';
+export const isMotionMateKind=(kind:unknown):kind is MotionMateKind=>kind==='revolute'||kind==='slider';
+export type MateKind='coincident'|'concentric'|'distance'|'angle'|'tangent'|'edge-coincident'|'symmetric'|MotionMateKind;
+export const MATE_KINDS:readonly MateKind[]=Object.freeze(['coincident','concentric','distance','angle','tangent','edge-coincident','symmetric','revolute','slider']);
 const V51_KINDS:readonly MateKind[]=['coincident','concentric','distance'];
 /** One face of one top-level body. */
 export interface MateFace {body:string;face:string}
 /** One edge of one top-level body, as an exact edge reference `faceA+faceB` (`@k/n` when the two
  * faces meet more than once); edge-coincident mates only. */
 export interface MateEdge {body:string;edge:string}
-export type MateSide=MateFace|MateEdge;
+export interface MateConnectorSide {body:string;connector:string}
+export type MateSide=MateFace|MateEdge|MateConnectorSide;
 export interface AssemblyMate {
  id:string;
  kind:MateKind;
@@ -53,21 +61,21 @@ export interface AssemblyMate {
  distance?:number;
  /** `angle` only: degrees between the outward normals of faces a and b, more than 0 and less than 180. */
  angle?:number;
- /** `distance` and `angle` with a limit instead of one value: the least and greatest value allowed
-  * (millimetres or degrees). */
+ /** Limits in degrees for angle and revolute mates, millimetres for distance and slider mates. */
  min?:number;
  max?:number;
  /** Planar mates: the outward normals point the same way (default: against each other). */
  aligned?:true;
 }
 /** The face or edge name of a mate's side. */
-export const mateSideName=(side:MateSide)=>'edge' in side?side.edge:side.face;
+export const mateSideName=(side:MateSide)=>'connector' in side?side.connector:'edge' in side?side.edge:side.face;
 /** Every body a mate involves: its two bodies and, for a symmetric mate, the body of its plane. */
 export const mateBodies=(mate:AssemblyMate)=>[mate.a.body,mate.b.body,...(mate.plane?[mate.plane.body]:[])];
 /** The bodies of all mates, each once, in order. */
 export const matedBodies=(mates:readonly AssemblyMate[])=>[...new Set(mates.flatMap(mateBodies))];
 /** The document version mates (and grounded bodies) need: 51, or 53 for what version 53 added. */
-export function mateDocumentVersion(mates:readonly AssemblyMate[],grounded?:readonly string[]):51|53{
+export function mateDocumentVersion(mates:readonly AssemblyMate[],grounded?:readonly string[]):51|53|119{
+ if(mates.some(m=>isMotionMateKind(m.kind)))return MATE_CONNECTOR_DOCUMENT_VERSION;
  return grounded?.length||mates.some(m=>!V51_KINDS.includes(m.kind)||m.min!==undefined||m.max!==undefined||m.plane!==undefined||'edge' in m.a||'edge' in m.b)?53:51;
 }
 export const MATE_LIMITS={mates:500,bodies:64} as const;
@@ -76,6 +84,12 @@ const idOk=(v:unknown):v is string=>typeof v==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9
 const record=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&!Array.isArray(v);
 
 const finiteWithin=(v:unknown,limit:number):v is number=>typeof v==='number'&&Number.isFinite(v)&&Math.abs(v)<=limit;
+export function checkMotionMateLimits(kind:MotionMateKind,min:unknown,max:unknown):[number,number]{
+ const bound=kind==='revolute'?180:100000;
+ if(!finiteWithin(min,bound)||!finiteWithin(max,bound)||min>=max)
+  throw new Error(kind==='revolute'?t('Revolute mate limits must increase and stay between −180° and 180°.'):t('Slider mate limits must increase and stay between −100000 and 100000 mm.'));
+ return [min,max];
+}
 const edgeOk=(v:unknown)=>{if(typeof v!=='string')return false;try{return formatEdgeReference(parseEdgeReference(v))===v;}catch{return false;}};
 /** Refuses malformed mates (called from checkAssembly for version 51 documents and later). Face and
  * edge names are checked for form only: one an edit removed is reported when the mates are solved. */
@@ -83,10 +97,20 @@ export function checkMates(doc:CadDocument,value:unknown,fail:(why:string)=>neve
  if(doc.version<MATE_DOCUMENT_VERSION)fail(t('mates require document version 51'));
  if(!Array.isArray(value)||value.length>MATE_LIMITS.mates)fail(t('too many mates'));
  const roots=new Set(doc.roots),ids=new Set<string>();
+ const connectors=new Map((doc.assembly?.connectors??[]).map(connector=>[connector.id,connector.body]));
  for(const m of value as unknown[]){
   if(!record(m)||!idOk(m.id)||ids.has(m.id)||!(MATE_KINDS as readonly unknown[]).includes(m.kind))fail(t('bad mate'));
   const mate=m as unknown as AssemblyMate;ids.add(mate.id);
   for(const key of Object.keys(m))if(!['id','kind','a','b','plane','distance','angle','min','max','aligned'].includes(key))fail(t`unknown mate field ${key}`);
+  if(isMotionMateKind(mate.kind)){
+   if(doc.version<MATE_CONNECTOR_DOCUMENT_VERSION)fail(t('connector mates require document version 119'));
+   for(const side of [m.a,m.b])if(!record(side)||!idOk(side.connector)||typeof side.body!=='string'||!roots.has(side.body)||
+    connectors.get(side.connector)!==side.body||Object.keys(side).some(key=>key!=='body'&&key!=='connector'))fail(t('A motion mate needs one connector on each of two different bodies.'));
+   if(mate.a.body===mate.b.body)fail(t('a mate joins two different bodies'));
+   if(mate.aligned!==undefined||mate.distance!==undefined||mate.angle!==undefined||mate.plane!==undefined)fail(t('A motion mate uses limits and two connectors.'));
+   checkMotionMateLimits(mate.kind,mate.min,mate.max);
+   continue;
+  }
   const edges=mate.kind==='edge-coincident';
   for(const side of [m.a,m.b])if(!record(side)||typeof side.body!=='string'||!roots.has(side.body)||(edges
    ?Object.keys(side).some(k=>k!=='body'&&k!=='edge')||!edgeOk(side.edge)
@@ -113,18 +137,31 @@ export function checkGroundedBodies(doc:CadDocument,value:unknown,fail:(why:stri
 export const prunedMates=(mates:readonly AssemblyMate[],roots:ReadonlySet<string>)=>mates.filter(m=>mateBodies(m).every(b=>roots.has(b)));
 /** Rewrites the node ids inside a face name or edge reference. */
 const renamed=(name:string,map:(id:string)=>string|undefined)=>name.replace(/(^|[\/+])([a-zA-Z0-9][a-zA-Z0-9_-]{0,95})(?=[#:])/g,(_,lead:string,id:string)=>lead+(map(id)??id));
-function remapSide<S extends MateSide>(side:S,map:(id:string)=>string|undefined,body:(id:string)=>string=id=>id):S{
- return ('edge' in side?{...side,body:body(side.body),edge:renamed(side.edge,map)}:{...side,body:body(side.body),face:renamed(side.face,map)}) as S;
+function remapSide<S extends MateSide>(side:S,map:(id:string)=>string|undefined,body:(id:string)=>string=id=>id,connector:(id:string)=>string=id=>id):S{
+ const next={...side,body:body(side.body)};
+ return ('connector' in side?{...next,connector:connector(side.connector)}:'edge' in side?{...next,edge:renamed(side.edge,map)}:{...next,face:renamed(side.face,map)}) as S;
 }
 /** Rewrites the node ids inside the face and edge names of mates on `body` (an instance made independent). */
 export function remapMateFaces(mates:readonly AssemblyMate[],body:string,map:(id:string)=>string|undefined):AssemblyMate[]{
  const side=<S extends MateSide>(s:S)=>s.body===body?remapSide(s,map):s;
  return mates.map(m=>({...m,a:side(m.a),b:side(m.b),...(m.plane?{plane:side(m.plane)}:{})}));
 }
+const mappedAnchor=(anchor:MateConnector['anchor'],map:(id:string)=>string|undefined):MateConnector['anchor']=>
+ 'face' in anchor?{face:renamed(anchor.face,map)}:{edge:renamed(anchor.edge,map)};
+export function remapAssemblyMateNames(assembly:AssemblyDesign,body:string,map:(id:string)=>string|undefined):AssemblyDesign{
+ return {
+  ...assembly,
+  ...(assembly.mates?.length?{mates:remapMateFaces(assembly.mates,body,map)}:{}),
+  ...(assembly.connectors?.length?{connectors:assembly.connectors.map(c=>c.body===body?{...c,anchor:mappedAnchor(c.anchor,map)}:c)}:{}),
+ };
+}
+export function copiedMateConnectors(input:readonly MateConnector[],ids:ReadonlyMap<string,string>,refs:ReadonlyMap<string,string>):MateConnector[]{
+ return input.map(c=>({...structuredClone(c),id:refs.get(c.id)!,body:ids.get(c.body)!,anchor:mappedAnchor(c.anchor,id=>ids.get(id))}));
+}
 /** Mates copied with their bodies (paste, insert): new mate ids, bodies and node ids mapped. */
-export function copiedMates(mates:readonly AssemblyMate[],ids:ReadonlyMap<string,string>,newId:()=>string):AssemblyMate[]{
- const map=(id:string)=>ids.get(id),body=(id:string)=>ids.get(id)!;
- return mates.map(m=>({...structuredClone(m),id:newId(),a:remapSide(m.a,map,body),b:remapSide(m.b,map,body),...(m.plane?{plane:remapSide(m.plane,map,body)}:{})}));
+export function copiedMates(mates:readonly AssemblyMate[],ids:ReadonlyMap<string,string>,newId:()=>string,connectors?:ReadonlyMap<string,string>):AssemblyMate[]{
+ const map=(id:string)=>ids.get(id),body=(id:string)=>ids.get(id)!,connector=(id:string)=>connectors?.get(id)??id;
+ return mates.map(m=>({...structuredClone(m),id:newId(),a:remapSide(m.a,map,body,connector),b:remapSide(m.b,map,body,connector),...(m.plane?{plane:remapSide(m.plane,map,body)}:{})}));
 }
 /** The leaf node a face name belongs to. */
 export const mateFaceLeaf=(face:string)=>exactFaceNameIds(face).at(-1);
@@ -186,7 +223,7 @@ const axial=(f:MateFaceGeometry)=>!!f.axis&&f.surface!=='plane'&&f.surface!=='sp
 export const mateLabel=(mates:readonly AssemblyMate[],mate:AssemblyMate)=>t`Mate ${mates.indexOf(mate)+1} (${t(mate.kind)})`;
 /** The value of a distance or angle mate as text: `12 mm`, `30°`, or a limit `0–40 mm`. */
 export function mateValue(mate:AssemblyMate):string{
- const n=(v:number)=>String(+v.toFixed(4)),unit=mate.kind==='angle'?'°':' mm';
+ const n=(v:number)=>String(+v.toFixed(4)),unit=mate.kind==='angle'||mate.kind==='revolute'?'°':' mm';
  if(mate.min!==undefined&&mate.max!==undefined)return `${n(mate.min)}–${n(mate.max)}${unit}`;
  if(mate.kind==='distance')return `${n(mate.distance!)} mm`;
  if(mate.kind==='angle')return `${n(mate.angle!)}°`;
@@ -243,7 +280,7 @@ function solveLinear(A:Float64Array,b:Float64Array,n:number):Float64Array|undefi
 /** A face's or edge's frame on the body that carries it, moved with the body during the solve. */
 interface Frame {body:string;point:V;dir:V}
 /** What a mate asks of its frames (see mateResidual). */
-type Shape='plane'|'axis'|'circle'|'angle'|'tangent'|'symmetric';
+type Shape='plane'|'axis'|'circle'|'angle'|'tangent'|'symmetric'|MotionMateKind;
 interface Prepared {
  mate:AssemblyMate;shape:Shape;frames:Frame[];
  /** Planar mates: 1 when the normals oppose, -1 when aligned. */
@@ -255,7 +292,7 @@ interface Prepared {
  /** Tangent: the cylinder's radius. */
  radius:number;
 }
-const ROWS:Record<Shape,number>={plane:4,axis:6,circle:6,angle:1,tangent:2,symmetric:4};
+const ROWS:Record<Shape,number>={plane:4,axis:6,circle:6,angle:1,tangent:2,symmetric:4,revolute:7,slider:10};
 export interface MateSolution {
  /** New transforms of the bodies the mates move (bodies already in place are left out). */
  placements:{id:string;transform:Transform}[];
@@ -274,7 +311,7 @@ export async function sessionMates(session:{readonly state:{readonly document:Ca
  const now=session.state.document,out:AssemblyMate[]=[];
  for(const mate of now.assembly?.mates??[]){
   const sides=[mate.a,mate.b,...(mate.plane?[mate.plane]:[])];
-  if(!sides.some(side=>'edge' in side?parseEdgeReference(side.edge).faces.some(f=>isOldFaceName(now,f)):isOldFaceName(now,side.face))){out.push(mate);continue;}
+  if(!sides.some(side=>oldMateSide(now,side))){out.push(mate);continue;}
   const ids=mateBodies(mate),saved=JSON.stringify(mate),shape=(doc:CadDocument)=>JSON.stringify(ids.map(id=>bodyShapeKey(doc,id)+JSON.stringify(doc.nodes[id]?.transform)));
   let problem:unknown,found:AssemblyMate|undefined;const tried=new Set<string>();
   for(let steps=0,doc:CadDocument|undefined=now;doc&&!found&&tried.size<8;doc=session.pastDocument(++steps)){
@@ -291,6 +328,26 @@ const TOLERANCE=1e-7;
 const DEGREE=Math.PI/180;
 
 const leafPath=(name:string)=>name.slice(0,name.lastIndexOf(':'));
+const oldMateSide=(doc:CadDocument,side:MateSide)=>'connector' in side?false:
+ 'edge' in side?parseEdgeReference(side.edge).faces.some(f=>isOldFaceName(doc,f)):isOldFaceName(doc,side.face);
+
+/** Angle around the first frame's Z, represented on the turn closest to the middle of its limits. */
+const turnNear=(angle:number,reference:number)=>reference+Math.atan2(Math.sin(angle-reference),Math.cos(angle-reference));
+const signedTurn=(u:V,v:V,axis:V)=>Math.atan2(dot(cross(u,v),axis),dot(u,v));
+export function motionMateFrames(doc:CadDocument,mate:AssemblyMate,faces:readonly MateBodyFaces[]):[FaceFrame,FaceFrame]{
+ const connectors=doc.assembly?.connectors??[];
+ const frame=(side:MateSide)=>{
+  const connector='connector' in side?connectors.find(c=>c.id===side.connector&&c.body===side.body):undefined;
+  if(!connector)throw new Error(t('A motion mate needs one connector on each of two different bodies.'));
+  return resolveMateConnector(doc,connector,faces);
+ };
+ if(mate.a.body===mate.b.body)throw new Error(t('a mate joins two different bodies'));
+ return [frame(mate.a),frame(mate.b)];
+}
+export function motionMateValue(kind:MotionMateKind,range:readonly [number,number],a:FaceFrame,b:FaceFrame):number{
+ if(kind==='slider')return dot(sub(b.origin,a.origin),a.n);
+ return turnNear(signedTurn(a.u,b.u,a.n),(range[0]+range[1])*DEGREE/2)/DEGREE;
+}
 /**
  * The mates with every face and edge called as it is now. Mates from before version 59 name faces of extruded
  * and coded bodies by numbers the kernel does not keep. Such a number is followed where it is certain, or where
@@ -299,9 +356,8 @@ const leafPath=(name:string)=>name.slice(0,name.lastIndexOf(':'));
  */
 export function currentMates(doc:CadDocument,mates:readonly AssemblyMate[],faces:readonly MateBodyFaces[]):AssemblyMate[]{
  const bodies=new Map(faces.map(b=>[b.id,b]));
- const old=(side:MateSide)=>'edge' in side?parseEdgeReference(side.edge).faces.some(f=>isOldFaceName(doc,f)):isOldFaceName(doc,side.face);
  return mates.map(mate=>{
-  const sides=(['a','b','plane'] as const).filter(key=>mate[key]&&old(mate[key]!));
+  const sides=(['a','b','plane'] as const).filter(key=>mate[key]&&oldMateSide(doc,mate[key]!));
   if(!sides.length)return mate;
   const fail=():never=>{throw new MateError('stale-face',t`${mateLabel(mates,mate)} was made in an older version with a face number that can change, and the bodies do not show any more which face was meant. Choose the faces again or delete the mate; nothing was moved.`,mate.id);};
   const options=sides.map(key=>{
@@ -358,6 +414,13 @@ export function solveMates(doc:CadDocument,given:readonly AssemblyMate[],faces:r
  const base={sign:1 as const,lo:0,hi:0,range:false,radius:0};
  const prepared:Prepared[]=mates.map(mate=>{
   switch(mate.kind){
+   case 'revolute':case 'slider':{
+    const [min,max]=checkMotionMateLimits(mate.kind,mate.min,mate.max);
+    const [a,b]=motionMateFrames(doc,mate,faces),factor=mate.kind==='revolute'?DEGREE:1,bodyA=mate.a.body,bodyB=mate.b.body;
+    const frames=[{body:bodyA,point:a.origin,dir:a.n},{body:bodyB,point:b.origin,dir:b.n},
+     {body:bodyA,point:a.origin,dir:a.u},{body:bodyB,point:b.origin,dir:b.u}];
+    return {...base,mate,shape:mate.kind,frames,lo:min*factor,hi:max*factor,range:true};
+   }
    case 'concentric':{
     const frames=[mate.a,mate.b].map(side=>{const f=lookup(mate,side);if(!axial(f))throw wrong(mate,side,f,t('a face with an axis (cylinder, cone)'));return axisOf(mate,side,f);});
     return {...base,mate,shape:'axis',frames};
@@ -437,7 +500,7 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
  // Constructive pass: each body, once reached from a placed one, is turned and shifted onto the
  // planar, axis and circle mates it has with placed bodies (the other kinds are left to the solve).
  const placed=new Set(grounded);
- const constructive=list.filter(p=>p.shape==='plane'||p.shape==='axis'||p.shape==='circle');
+ const constructive=list.filter(p=>p.shape==='plane'||p.shape==='axis'||p.shape==='circle'||isMotionMateKind(p.shape));
  for(let progress=true;progress;){
   progress=false;
   for(const body of movable){
@@ -447,11 +510,17 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
    const oriented=links.map(p=>{const second=p.frames[1].body===body;return {p,moving:second?p.frames[1]:p.frames[0],fixed:second?p.frames[0]:p.frames[1],second};});
    const c=centre(body);
    // Directions: a planar mate wants the moving normal at −sign × the fixed one; an axis either way.
-   const target=(o:typeof oriented[number],current:V):V=>o.p.shape==='plane'?scale(o.fixed.dir,-o.p.sign):(dot(current,o.fixed.dir)>=0?o.fixed.dir:scale(o.fixed.dir,-1));
-   const first=oriented[0],R1=rotationBetween(first.moving.dir,target(first,first.moving.dir)),w1=target(first,first.moving.dir);
-   let R=R1;
-   for(const o of oriented.slice(1)){
-    const v=apply(R,o.moving.dir),w=target(o,v),vp=sub(v,scale(w1,dot(v,w1))),wp=sub(w,scale(w1,dot(w,w1)));
+   const directions=oriented.flatMap(o=>{
+    const fixed=o.fixed.dir,from=o.moving.dir;
+    const to=o.p.shape==='plane'?scale(fixed,-o.p.sign):isMotionMateKind(o.p.shape)||dot(from,fixed)>=0?fixed:scale(fixed,-1);
+    const list=[{from,to}];
+    if(o.p.shape==='slider')list.push({from:o.p.frames[o.second?3:2].dir,to:o.p.frames[o.second?2:3].dir});
+    return list;
+   });
+   const first=directions[0],w1=first.to;
+   let R=rotationBetween(first.from,w1);
+   for(const {from,to:w} of directions.slice(1)){
+    const v=apply(R,from),vp=sub(v,scale(w1,dot(v,w1))),wp=sub(w,scale(w1,dot(w,w1)));
     if(norm(vp)<1e-6||norm(wp)<1e-6)continue;
     const angle=Math.atan2(dot(cross(unit(vp),unit(wp)),w1),dot(unit(vp),unit(wp)));
     R=mul(rotationVector(scale(w1,angle)),R);break;
@@ -468,7 +537,7 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
      const n=o.fixed.dir;
      if(o.second)rows.push({a:n,b:value-dot(sub(o.moving.point,o.fixed.point),n)});
      else rows.push({a:n,b:dot(sub(o.fixed.point,o.moving.point),n)+o.p.sign*value});
-    }else if(o.p.shape==='axis'){
+    }else if(o.p.shape==='axis'||o.p.shape==='slider'){
      const d=o.fixed.dir,helper:V=Math.abs(d[0])<.9?[1,0,0]:[0,1,0],u=unit(cross(d,helper)),w=cross(d,u),off=sub(o.moving.point,o.fixed.point);
      rows.push({a:u,b:-dot(off,u)},{a:w,b:-dot(off,w)});
     }else{
@@ -508,15 +577,24 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
  };
  // A limit asks for nothing until a pass of the solve finds it outside; then it holds the nearer bound.
  const held=(p:Prepared,value:number)=>p.range?p.active===undefined?0:value-p.active:value-p.lo;
- const scalar=(p:Prepared)=>{const [a,b]=p.frames;return p.shape==='plane'?dot(sub(b.point,a.point),a.dir):dot(a.dir,b.dir);};
+ const scalar=(p:Prepared)=>{
+  const [a,b,u,v]=p.frames;
+  if(p.shape==='revolute')return turnNear(signedTurn(u.dir,v.dir,a.dir),(p.lo+p.hi)/2);
+  return p.shape==='plane'||p.shape==='slider'?dot(sub(b.point,a.point),a.dir):dot(a.dir,b.dir);
+ };
  const mateResidual=(p:Prepared,x:Float64Array,out:Float64Array,at:number)=>{
-  const [a,b,s]=p.frames.map(f=>framed(f,x));
+  const [a,b,s,v]=p.frames.map(f=>framed(f,x));
   const put=(...values:number[])=>values.forEach((v,i)=>{out[at+i]=v;});
   switch(p.shape){
    case 'plane':put(...add(a.d,scale(b.d,p.sign)),held(p,dot(sub(b.p,a.p),a.d)));break;
    case 'axis':put(...cross(a.d,b.d),...cross(sub(b.p,a.p),a.d));break;
    case 'circle':put(...cross(a.d,b.d),...sub(b.p,a.p));break;
    case 'angle':put(held(p,dot(a.d,b.d)));break;
+   case 'revolute':{
+    const turn=turnNear(signedTurn(s.d,v.d,a.d),p.active??(p.lo+p.hi)/2);
+    put(...sub(a.d,b.d),...sub(b.p,a.p),held(p,turn));break;
+   }
+   case 'slider':put(...sub(a.d,b.d),...sub(s.d,v.d),...cross(sub(b.p,a.p),a.d),held(p,dot(sub(b.p,a.p),a.d)));break;
    // a: the plane, b: the cylinder's axis, parallel to the plane at the radius on its outer side.
    case 'tangent':put(dot(b.d,a.d),dot(sub(b.p,a.p),a.d)-p.radius);break;
    case 'symmetric':{
@@ -581,7 +659,7 @@ function solvePrepared(input:readonly Prepared[],bodies:readonly string[],ground
  for(let pass=0;pass<list.length;pass++){
   let binding=false;
   for(const p of list){
-   if(!p.range||p.active!==undefined||!(p.shape==='plane'||p.shape==='angle'))continue;
+   if(!p.range||p.active!==undefined||!(p.shape==='plane'||p.shape==='angle'||isMotionMateKind(p.shape)))continue;
    const value=scalar(p);
    if(value<p.lo-1e-9||value>p.hi+1e-9){p.active=value<p.lo?p.lo:p.hi;binding=true;}
   }

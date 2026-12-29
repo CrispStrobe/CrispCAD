@@ -12,7 +12,7 @@ import {isSketchFeature,sketchExpressions,rewriteSketchExpressions,sketchFeature
 import {evaluateExpression,evaluateParameters} from './parameters.js';
 import {exactFeatureExpressions,mapExactFeatureExpressions} from './exact-feature.js';
 import {materializeInstance} from './instances.js';
-import {remapMateFaces} from './mates.js';
+import {remapAssemblyMateNames} from './mates.js';
 
 export function uniqueObjectName(base:string,used:ReadonlySet<string>,limit=160):string {
   const stem=base.slice(0,limit-8);if(!used.has(base)&&base.length<=limit)return base;
@@ -28,7 +28,7 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  // A linked instance copied without its source becomes an independent copy of it.
  let fresh=0;
  const inside=new Set<string>(),within=(id:string)=>{if(inside.has(id))return;inside.add(id);constructionInputs(doc.nodes[id]).forEach(within);};doc.roots.forEach(within);
- for(const id of inside){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly?.mates?.length)doc.assembly={...doc.assembly,mates:remapMateFaces(doc.assembly.mates,id,old=>map.get(old))};}}
+ for(const id of inside){const n=doc.nodes[id];if(n.kind==='instance'&&!chosen.has(n.source)){const map=materializeInstance(doc,id,doc,()=>`${id.slice(0,80)}-part-${++fresh}`);if(doc.assembly)doc.assembly=remapAssemblyMateNames(doc.assembly,id,old=>map.get(old));}}
  const keep=new Set<string>();const visit=(id:string)=>{if(keep.has(id))return;keep.add(id);const node=doc.nodes[id];constructionInputs(node).forEach(visit);};doc.roots.forEach(visit);
  for(const id of keep){const node=doc.nodes[id],lost=node.kind==='loft'?loftBodies(node).find(body=>!keep.has(body)):undefined;if(lost)throw new Error(t`Copy ${doc.nodes[lost].name} as well: ${node.name} starts at one of its faces.`);}
  for(const id of Object.keys(doc.nodes))if(!keep.has(id))delete doc.nodes[id];
@@ -37,7 +37,11 @@ export function selectionFragment(input:CadDocument,selection:readonly string[])
  if(doc.version>=8&&doc.tracers)doc.tracers=doc.tracers.filter(trace=>doc.roots.includes(trace.bodyId));
  if(doc.joints)doc.joints=pruneGearMeshes(doc.joints.filter(j=>doc.roots.includes(j.bodyA)&&doc.roots.includes(j.bodyB)));
  // Copied bodies keep their groups (pruned to the copy); views and configurations stay behind.
- if(doc.assembly){const {groups,mates}=doc.assembly;delete doc.assembly;if(groups?.length||mates?.length){doc.assembly={version:1,...(groups?.length?{groups}:{}),...(mates?.length?{mates}:{})};pruneAssemblyReferences(doc);}}
+ if(doc.assembly){
+  const {groups,mates,connectors}=doc.assembly;
+  doc.assembly={version:1,...(groups?.length?{groups}:{}),...(mates?.length?{mates}:{}),...(connectors?.length?{connectors}:{})};
+  pruneAssemblyReferences(doc);
+ }
  if(doc.parametric){
   const original=doc.parametric,values=evaluateParameters(original);original.bindings=original.bindings.filter(binding=>keep.has(binding.nodeId));
   const required=new Set<string>();const references=(expression:string)=>{const names=new Set<string>();evaluateExpression(expression,name=>values[name],{references:names});for(const name of names)if(Object.hasOwn(original.parameters,name))required.add(name);};

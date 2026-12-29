@@ -301,6 +301,11 @@ edit removed, are errors and change nothing). `cad_assembly` also lists `mates` 
 (id, name, source). The CLI has the verbs
 `mechanism <project> [joint] [--range from,to] [--steps n] [--clearance mm]` and `assembly`.
 
+Version 119 adds `mate connector add "name" "body" face|edge <reference>`
+with optional `offset X,Y,Z` and `rotate X,Y,Z`, `mate connector delete <id>`,
+and `mate revolute|slider <min>..<max> "A" <connector> "B" <connector>`. Use
+`mate connector` to list the frames or read `connectors` from `cad_assembly`.
+
 ## Manufacturing check
 
 `cad_check_manufacturing` (`process`: `fdm`, `cnc`, `laser` or `molding`) checks the current model without

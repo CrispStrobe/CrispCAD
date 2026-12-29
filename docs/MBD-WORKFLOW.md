@@ -18,6 +18,43 @@ MuJoCo/MJCF, and SDFormat).
   (Apache-2.0), CoACD (MIT, if convex decomposition is added later), clean-room dense QR/SVD in
   TypeScript.
 
+## Mate connectors and motion preview
+
+Open **Assembly › Mate connectors** to name a frame on a body's planar,
+cylindrical or conical face, straight edge, or circular edge. A bore can use its
+cylindrical wall, and a circular edge uses its centre. The offsets are local
+X, Y and Z in millimetres. The angles turn the frame around those axes in
+X, Y and Z order.
+
+In **Mates**, choose **revolute** to bring two origins together and allow
+rotation about their common Z, or **slider** to align the frame directions
+and allow translation along Z. Revolute travel uses signed degrees from −180°
+to 180°. Slider travel uses signed millimetres. The second connector's
+position and direction are measured in the first connector's frame.
+A mate that uses a connector can be solved again after the face or edge moves.
+If the reference is removed, edit the connector to choose its replacement.
+
+**Move on a slider** shows the fitted assembly at a point within the saved
+range. It moves the mate-connected side and marks overlaps at the shown
+pose. If one side is grounded, that side stays fixed. Use the single-mate control on
+open chains. Closed loops require a coupled solve. Closing the preview
+restores the saved placement.
+
+```text
+box 40,30,10
+rename "Rail"
+box 8,8,4
+rename "Shoe"
+place "Shoe" at 15,20,30
+mate connector add "Guide" "Rail" face top
+mate connector add "Runner" "Shoe" face top offset 0,0,-4
+mate slider 0..15 "Rail" "Guide" "Shoe" "Runner"
+```
+
+`mate connector` lists the saved frames. `mate faces "<body>"` lists the face
+and edge anchors. The CLI accepts their names or numbers and can select a flat
+face by direction. `mate solve` refits the current geometry.
+
 ## Scoped Tasks (P43a–P43e)
 
 ### P43a — Pre-solve mechanism diagnostics (DOF, redundancy & assembly check)

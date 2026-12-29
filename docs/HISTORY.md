@@ -11,6 +11,29 @@ Newest first.
 
 ## 2026-12-29
 
+### Named mate connectors and motion preview (v119, P52)
+
+Named connectors attach to planar, cylindrical or conical faces, straight
+edges and circular edges. Their offsets and angles are local to the anchor.
+Revolute and slider mates fit the two frames and retain their signed travel
+limits. The exact kernel resolves the anchor again after upstream changes.
+A resize and a fillet both preserved the test connector, and paste remapped
+the owning bodies, anchors and connector IDs together.
+
+The live slider fits the current assembly and displays a pose in the saved
+range. It checks overlaps as parts move and restores the saved placement on
+close. Grounded bodies stay fixed. The single-mate control works on open chains.
+
+The CLI created a pair of named face connectors and a slider with 0–15 mm
+of travel. The saved pose has the shoe centre at Z = 27 mm. The preview
+moves it to Z = 12 mm at the other endpoint. The qualified source passed 64
+focused checks, all 79 CrispWright SB3 version round-trips and the German
+translation check. Four Chromium cases passed across desktop and emulated
+iPad, including overlap marks at both types of motion and save-state checks.
+Test setup exposed an initialization-order dependency
+when importing connector internals directly. The fixture verifies the
+public package entry point used by the editor and CLI.
+
 ### Revolve scripting and retained edits (v118, P52)
 
 `revolve … line @X,Y` finds a straight construction line using a point
