@@ -1,0 +1,1 @@
+const e=new URL(""+new URL("sketch-constraints.dart-CCF9o2w7.js",import.meta.url).href,import.meta.url);let r;self.onmessage=async({data:s})=>{try{await(r??=import(e.href)),self.postMessage(JSON.parse("drawing"in s?solveBrickwrightDrawing(JSON.stringify(s.drawing)):solveBrickwrightOutline(JSON.stringify(s))))}catch{self.postMessage({status:"unavailable"})}};
