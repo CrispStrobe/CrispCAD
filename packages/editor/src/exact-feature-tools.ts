@@ -3,13 +3,14 @@
 // session. Each describes what can be chosen, where its arrow sits and its quick preview, and runs the
 // command the terminal, MCP and scripts use. Opened on an existing feature it starts from that
 // feature's settings and keeps every setting it does not show.
-import {EXACT_FEATURE_SETTING_KEYS,editExactFeatureWithKernel,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
+import {EXACT_FEATURE_SETTING_KEYS,drawnContour,editExactFeatureWithKernel,faceBoundaryRegion,facePoint,featureFaceSources,featureValue,formatEdgeReference,isEdgeReferences,offsetClosedPolygon2D,regionProfile,removeExactFeatureWithKernel,runExactFeatureCommand,t} from '@brickwright/cad-core';
 import type {CadDocument,CadSession,ExactCommandHost,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactFeatureOperation,ExactFeatureSettings,FeatureScalar,SolidNode,Vec3} from '@brickwright/cad-core';
 import {edgesOfFace,fromWorld,inWorld,outermostFace} from './body-parts.js';
 import {edgeLabel,faceLabel} from './part-labels.js';
 import type {BodyParts} from './body-parts.js';
 import {edgeGroups,keptGroup,ruleOf,sameEdges} from './edge-groups.js';
 import type {EdgeGroup} from './edge-groups.js';
+import {facePrismPreview,listedFaceFrame,worldFrame} from './face-sketch-tool.js';
 import {moveFacesTool} from './move-faces-tool.js';
 import {describeChoice} from './part-selection.js';
 import type {PartChoice} from './part-selection.js';
@@ -19,8 +20,8 @@ import {createDraftPreview,createEdgeFrames,createHollowPreview,edgeSpot,edgeTre
 import type {PullPlane,ToolPreview} from './tool-preview.js';
 
 /** The exact features that have a tool so far. */
-export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'|'remove-faces'|'offset-faces'|'move-faces'|'replace-faces'|'dome-faces'|'split-faces'>;
-export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft'||operation==='remove-faces'||operation==='offset-faces'||operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces';
+export type ToolOperation=Extract<ExactFeatureOperation,'fillet'|'chamfer'|'shell'|'draft'|'remove-faces'|'offset-faces'|'offset-pull'|'move-faces'|'replace-faces'|'dome-faces'|'split-faces'>;
+export const isToolOperation=(operation:ExactFeatureOperation):operation is ToolOperation=>operation==='fillet'||operation==='chamfer'||operation==='shell'||operation==='draft'||operation==='remove-faces'||operation==='offset-faces'||operation==='offset-pull'||operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces';
 export type ExactFeatureNode=Extract<SolidNode,{kind:'exact-feature'}>;
 const words=():Record<string,{title:string;hint:string;icon:string;value:string}>=>({
  fillet:{title:t('Round edges'),hint:t('Round the edges (fillet)'),icon:'Round edges',value:t('Radius')},
@@ -29,6 +30,7 @@ const words=():Record<string,{title:string;hint:string;icon:string;value:string}
  shell:{title:t('Hollow'),hint:t('Hollow the body, open at this face (shell)'),icon:'Hollow body',value:t('Wall')},
  'remove-faces':{title:t('Defeature faces'),hint:t('Remove selected faces (holes, pockets, bosses) or fillets and heal the solid'),icon:'Hollow body',value:t('Faces')},
  'offset-faces':{title:t('Push-Pull face'),hint:t('Push or pull selected faces along their normals (positive outward, negative inward)'),icon:'Tilt faces',value:t('Distance')},
+ 'offset-pull':{title:t('Offset and pull'),hint:t('Offset the boundary of a flat face and pull it into a boss or recess'),icon:'Extrude',value:t('Pull distance')},
  'move-faces':{title:t('Move faces'),hint:t('Move and turn a hole, a pocket or a boss of a finished body'),icon:'Move',value:t('Distance')},
  'replace-faces':{title:t('Replace face'),hint:t('Let a flat face end at the plane of another face'),icon:'Replace face',value:t('Beyond it')},
  'dome-faces':{title:t('Dome'),hint:t('Raise a flat face to a dome, or hollow it'),icon:'Dome',value:t('Height')},
@@ -61,7 +63,7 @@ export function sizeFailure(error:unknown,value:number,operation:ExactFeatureOpe
  const limit=Number(/largest possible setback here: ([\d.]+)/.exec(text)?.[1]);
  const reason=text.replace(/^.*?\(exact-feature\): (?:SMLib \w+ failed: )?/,'');
  // These say themselves what stands in the way.
- if(operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces')return {message:reason,smaller:value!==0&&operation==='move-faces'};
+ if(operation==='offset-pull'||operation==='move-faces'||operation==='replace-faces'||operation==='dome-faces'||operation==='split-faces')return {message:reason,smaller:value!==0&&operation==='move-faces'};
  return {message:operation==='draft'?t`An angle of ${value}° does not fit at these faces.`:operation==='offset-faces'?t`An offset of ${value} mm does not fit at these faces.`:operation==='shell'?t`Walls of ${value} mm do not fit into this body.`:operation==='fillet'?t`A radius of ${value} mm does not fit at these edges.`:t`A width of ${value} mm does not fit at these edges.`,smaller:value!==0,detail:reason,...(limit>0?{limit}:{})};
 }
 
@@ -85,7 +87,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    :operation==='dome-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??firstSize(parts,.1)}
    :operation==='split-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??halfway(chosenCut())}
    :operation==='replace-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??0}
-   :operation==='offset-faces'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??2}
+   :operation==='offset-faces'||operation==='offset-pull'?{label:word.value,unit:'mm' as const,min:-10_000,max:10_000,initial:node?.size??2}
    :{label:word.value,unit:'mm' as const,min:.01,max:10_000,initial:node?.size??firstSize(parts,operation==='shell'?.08:.1)},
   failure:(error:unknown,value:number)=>sizeFailure(error,value,operation)};
  const run=(settings:(size:FeatureScalar)=>ExactFeatureSettings):Pick<ToolModel,'run'|'remove'>=>({
@@ -93,7 +95,7 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
    :runExactFeatureCommand(target,host,{operation:s.operation,settings:s,bodies:[parts.body],invocation:''},{signal});},
   ...(node?{remove:(target,host,signal)=>removeExactFeatureWithKernel(target,host,node.id,{signal})}:{}),
  });
- return operation==='shell'?hollow():operation==='draft'?draft():operation==='remove-faces'?defeature():operation==='offset-faces'?pushPull():operation==='move-faces'?move():operation==='replace-faces'?replace():operation==='dome-faces'?pushPull():operation==='split-faces'?split():treatment(operation);
+ return operation==='shell'?hollow():operation==='draft'?draft():operation==='remove-faces'?defeature():operation==='offset-faces'?pushPull():operation==='offset-pull'?offsetPull():operation==='move-faces'?move():operation==='replace-faces'?replace():operation==='dome-faces'?pushPull():operation==='split-faces'?split():treatment(operation);
 
  function treatment(kind:'fillet'|'chamfer'):ToolModel{
   const usable=parts.edges.flatMap((edge,i)=>edge.reference?[i]:[]);
@@ -393,6 +395,78 @@ export function exactFeatureTool({doc,parts,operation,choice,edit}:ExactFeatureT
     return {positions:[],indices:[],lines:[],accents:[{colour:'#ffffff',width:7,lines},{colour:'#1668e3',width:4,lines}]};
    },
    ...run(size=>({operation:'split-faces',size,faces:[...targets].map(face=>faceChoiceOf(parts,face)),neutral:free??faceChoiceOf(parts,from)})),
+  };
+ }
+
+ function offsetPull():ToolModel{
+  const flat=(index:number)=>parts.faces[index]?.surface==='plane';
+  let face=node?.faces?.length?selectedFaceIndex(parts,node.faces[0]):choice?.faces.length===1?choice.faces[0]:-1;
+  if(!flat(face))face=-1;
+  let offset:FeatureScalar=node?.distance2??-2,invalid='',changed=()=>{};
+  const fields=document.createElement('div'),input=document.createElement('input'),hint=document.createElement('p');
+  fields.className='tool-offset-fields';
+  input.type='text';input.autocomplete='off';input.spellcheck=false;input.value=String(offset);
+  hint.className='hint';hint.textContent=t('Negative offset insets the boundary. Negative pull cuts into the body.');
+  fields.append(field(t('Boundary offset (mm)'),input),hint);
+  function takeOffset(){
+   const before=offset,wasInvalid=invalid;
+   try{
+    offset=readToolValue(input.value,doc,'mm',-10_000,10_000);invalid='';
+    input.removeAttribute('aria-invalid');input.removeAttribute('title');
+   }catch(error){
+    invalid=error instanceof Error?error.message:String(error);
+    input.setAttribute('aria-invalid','true');input.title=invalid;
+   }
+   if(before!==offset||wasInvalid!==invalid)changed();
+  }
+  input.onchange=takeOffset;
+  input.onkeydown=event=>{
+   if(event.key!=='Enter')return;
+   event.preventDefault();event.stopPropagation();takeOffset();
+  };
+  const makeOutline=()=>{
+   if(face<0)return undefined;
+   const frame=worldFrame(doc,parts.body,listedFaceFrame(doc,parts,face));
+   const edges=edgesOfFace(parts,face).map(index=>parts.edges[index]);
+   // If the approximate outline cannot be drawn, the exact tool still diagnoses the real profile.
+   try{return {frame,region:faceBoundaryRegion(edges,frame)};}catch{return undefined;}
+  };
+  let outlined=-1,outline:ReturnType<typeof makeOutline>;
+  const current=()=>{
+   if(outlined!==face){outlined=face;outline=makeOutline();}
+   return outline;
+  };
+  return {...common,accepts:'faces',fields,connect(next){changed=next;},
+   chosen:()=>({edges:[],faces:face<0?[]:[face]}),
+   state:()=>JSON.stringify([face,offset]),
+   summary:()=>face<0?'':faceLabel(doc,parts,face),
+   missing:()=>invalid||(face<0?t('Tap a flat face to offset and pull.'):undefined),
+   tap(hit){
+    if(hit.face===undefined||!flat(hit.face))return t('Only a flat face can be offset and pulled.');
+    face=face===hit.face?-1:hit.face;
+    return undefined;
+   },
+   picks:()=>parts.faces.flatMap((_,index)=>flat(index)?[{index,label:faceLabel(doc,parts,index)}]:[]),
+   spots(){
+    if(face<0)return [];
+    const {frame,region}=current()??{frame:worldFrame(doc,parts.body,listedFaceFrame(doc,parts,face)),region:undefined};
+    const extent=region&&drawnContour(region.outer);
+    const middle=(axis:0|1)=>extent?.length?(Math.min(...extent.map(p=>p[axis]))+Math.max(...extent.map(p=>p[axis])))/2:0;
+    const x=middle(0),y=middle(1),on=(value:number)=>facePoint(frame,x,y,value);
+    return [{at:on(0),direction:frame.n,on}];
+   },
+   preview(value){
+    const original=current();if(!original)return undefined;
+    const {frame,region}=original;
+    try{
+     const distance=featureValue(offset,doc,'mm');
+     const outer=region.outer.kind==='circle'?{...region.outer,radius:region.outer.radius+distance}
+      :{...region.outer,points:offsetClosedPolygon2D(drawnContour(region.outer),distance),bulges:[]};
+     const profile=regionProfile('offset-pull-preview',{outer,holes:region.holes});
+     return facePrismPreview(doc,frame,profile,Math.min(0,value),Math.max(0,value));
+    }catch{return undefined;}
+   },
+   ...run(size=>({operation:'offset-pull',size,distance2:offset,faces:[{face:parts.faces[face].name}]})),
   };
  }
 

@@ -78,6 +78,7 @@ export const editorMenu:readonly EditorMenuEntry[]=Object.freeze([
  entry('exact',0,'hollow-body','Hollow',{requires:'oneBody',exact:true,hint:'Hollow the body, open at this face (shell)'}),
  entry('exact',0,'defeature-faces','Defeature faces',{requires:'oneBody',exact:true,hint:'Remove selected faces (holes, pockets, bosses) or fillets and heal the solid'}),
  entry('exact',0,'offset-faces','Push-Pull face',{requires:'oneBody',exact:true,hint:'Push or pull selected faces along their normals (positive outward, negative inward)'}),
+ entry('exact',0,'offset-pull','Offset and pull',{requires:'oneBody',exact:true,hint:'Offset the boundary of a flat face and pull it into a boss or recess'}),
  entry('exact',0,'move-faces','Move hole, pocket or boss',{requires:'oneBody',exact:true,hint:'Move and turn a hole, a pocket or a boss of a finished body'}),
  entry('exact',0,'replace-face','Replace face',{requires:'oneBody',exact:true,hint:'Let a flat face end at the plane of another face'}),
  entry('exact',0,'dome-faces','Dome',{requires:'oneBody',exact:true,hint:'Raise a flat face to a dome, or hollow it'}),

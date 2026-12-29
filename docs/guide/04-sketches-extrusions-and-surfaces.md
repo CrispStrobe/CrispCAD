@@ -57,6 +57,18 @@
   rib Angle Slant 3 right
   ```
 
+## Offset and Pull a Face
+
+Select a flat face and choose **Offset and pull**. Set **Boundary
+offset** to a negative number for an inset or a positive number to
+widen the outline. Drag the normal arrow or type **Pull distance**.
+Positive adds material and negative cuts a recess. One **Apply**
+saves the feature, and one **Undo** restores the starting body.
+
+```text
+offset-pull -4 "Plate" --face top --offset -3
+```
+
 ## Open Surfaces (Grid, Ruled, Coons, Gordon Curve Network & Extend)
 
 ![Curved Coons and curve-network surface thickened into a printable solid](images/06-coons-and-network-surfaces.png)

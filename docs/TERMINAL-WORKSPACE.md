@@ -351,6 +351,18 @@ face-sketch edit "Cut in Block" --depth 8 | --through | --face back
 face-sketch frame Block --face top                          # where 0, 0 lies and where X, Y and the normal point
 ```
 
+```text
+offset-pull -4 "Plate" --face top --offset -3
+offset-pull 3 "Plate" --face top --offset 2
+```
+
+The first command insets the top face boundary by 3 mm and cuts 4 mm
+inward. The second widens the boundary by 2 mm and pulls it 3 mm outward.
+The sign of the pull determines whether material is added or removed.
+The boundary offset applies to the exterior loop and leaves the hole
+profiles in place. Use a face name or direction. A direction resolves to
+a saved face name when the command commits.
+
 A face that is gone after a change is named, with "Choose another face"; `face-sketch edit … --face` chooses one.
 
 ### Numbers inside a script body

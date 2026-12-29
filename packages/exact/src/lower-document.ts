@@ -27,6 +27,7 @@ import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
 import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
 import {applyFaceSketch} from './face-sketch.js';
+import {applyFaceBoundaryPull} from './face-boundary-pull.js';
 import {chamferEdges,filletEdges} from './edge-bevel.js';
 import {overFlatSeams} from './flat-seams.js';
 import {applySurfaceFeature,nameSurfaceFaces} from './surfaces.js';
@@ -75,6 +76,12 @@ const circleProfile=(k:ExactKernel,center:readonly [number,number],radius:number
  return center[0]||center[1]?k.profile.translate(circle,[center[0],center[1]]):circle;
 };
 
+const drawnLoopProfile=(k:ExactKernel,loop:DrawnLoop)=>loop.kind==='circle'?circleProfile(k,loop.center,loop.radius)
+ :k.profile.path(loop.points[0],loop.points.map((point,i):PathSegment=>{
+  const next=loop.points[(i+1)%loop.points.length],bulge=loop.bulges[i];
+  return bulge?{kind:'arc',via:sketchBulgeMidpoint(point,next,bulge),to:next}:{kind:'line',to:next};
+ }));
+
 /** The closed sketch region as an exact planar profile (arcs and circles stay exact). */
 export function sketchProfile(k:ExactKernel,sketch:PlanarSketch,doc:CadDocument):ExactProfile{
  const p=sketch.profile;
@@ -92,8 +99,7 @@ export function sketchProfile(k:ExactKernel,sketch:PlanarSketch,doc:CadDocument)
    return k.profile.subtract(loops[0].profile,...loops.slice(1).map(entry=>entry.profile));
   }
   case 'drawing':{
-   const loop=(l:DrawnLoop)=>l.kind==='circle'?circleProfile(k,l.center,l.radius)
-    :k.profile.path(l.points[0],l.points.map((point,i):PathSegment=>{const next=l.points[(i+1)%l.points.length],bulge=l.bulges[i];return bulge?{kind:'arc',via:sketchBulgeMidpoint(point,next,bulge),to:next}:{kind:'line',to:next};}));
+   const loop=(l:DrawnLoop)=>drawnLoopProfile(k,l);
    const regions=drawingRegions(p).map(({outer,holes})=>holes.length?k.profile.subtract(loop(outer),...holes.map(loop)):loop(outer));
    return regions.length>1?k.profile.union(regions[0],...regions.slice(1)):regions[0];
   }
@@ -487,7 +493,7 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      break;
     }
     const references=isEdgeReferences(feature.edges)?feature.edges.references:undefined;
-    let source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
+    let source=lowerNode(k,doc,node.source,bodyId,cache,limits,named||!!references||!!feature.sheet||!!feature.sketchId||feature.operation==='offset-pull'||exactFeatureFaceNames(feature).length>0,breps,notes,checks);
     checks?.body(doc,node.source,source);
     if(feature.sheet){
      solid=applySheetMetal(k,doc,source,id,feature.sheet,{edges:()=>resolveFeatureEdges(k,doc,source,references!),faces:choices=>featureFaces(k,doc,source,choices),profile:sketch=>sketchProfile(k,sketch,doc)});
@@ -515,6 +521,13 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
      };
      solid=applyFaceSketch(k,doc,node,source,feature,sketch=>sketchProfile(k,sketch,doc),resolveUpTo);
      checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
+     break;
+    }
+    if(feature.operation==='offset-pull'){
+     if(limits)checkExactFeatureCost(source,feature.operation,undefined,limits);
+     solid=applyFaceBoundaryPull(k,doc,node,source,feature,featureFaces(k,doc,source,feature.faces!),loop=>drawnLoopProfile(k,loop));
+     checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
+     notes.unsteady=true;
      break;
     }
     let edges=references?{edgeIndices:featureEdges(k,doc,node,source,references,notes)}:feature.edges as 'all'|{faceNormal:Vec3;outermost?:true}|undefined;

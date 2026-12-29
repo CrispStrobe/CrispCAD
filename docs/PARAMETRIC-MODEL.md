@@ -787,6 +787,21 @@ drops a point and appends any new points. Exact faces use the slot index
 with a reserved offset of 4096. Surviving faces keep their names as other
 points are changed. Undo restores the previous document and schema version.
 
+**Version 117 adds the flat face boundary offset and pull.** The
+`offset-pull` exact feature references one named flat face. It stores a
+signed pull distance in `size` and a signed in-plane offset in
+`distance2`. Positive pulls add a boss, lip or overhang. Negative pulls
+cut a recess. A negative boundary offset narrows the exterior. A
+positive offset widens it. Either value can be a formula.
+
+The exact kernel reads the selected face from the current source, follows
+its exterior loop and preserves the original hole profiles in the
+prism. Straight and circular edges stay analytic. The feature rejects
+disconnected or unsupported boundaries and collapsed offsets before
+committing. The mesh kernel uses the verified tessellation of the exact
+result. Normal exact-feature recompute rebuilds the boundary when the
+source changes, and Undo restores the previous document version.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

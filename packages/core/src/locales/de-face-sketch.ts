@@ -173,4 +173,7 @@ export const messages:Record<string,string>={
  'The target face crosses behind part of the sketch.':'Die Zielfläche schneidet hinter einem Teil der Skizze.',
  'The target face must be different from the sketch face.':'Die Zielfläche muss eine andere sein als die Skizzenfläche.',
  'The target face could not be resolved.':'Die Zielfläche konnte nicht bestimmt werden.',
+ 'Face boundary edges must form one closed outer loop with separate holes.':'Die Flächenkanten müssen einen geschlossenen Außenumriss mit getrennten Löchern bilden.',
+ 'The face boundary has too many edges or samples.':'Der Flächenumriss hat zu viele Kanten oder Abtastpunkte.',
+ 'Face boundary offset supports straight and circular edges only.':'Der Flächenumriss lässt sich nur bei geraden und kreisförmigen Kanten versetzen.',
 };

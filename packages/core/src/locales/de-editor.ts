@@ -1,5 +1,13 @@
 // SPDX-License-Identifier: BSD-3-Clause
 export const messages: Record<string,string> = {
+  "Offset and pull": "Versetzen und ziehen",
+  "Offset the boundary of a flat face and pull it into a boss or recess": "Den Rand einer ebenen Fläche versetzen und durch Ziehen einen Vorsprung oder eine Vertiefung erstellen",
+  "Change offset and pull": "Versatz und Zugstrecke ändern",
+  "Pull distance": "Zugstrecke",
+  "Boundary offset (mm)": "Randversatz (mm)",
+  "Negative offset insets the boundary. Negative pull cuts into the body.": "Negativer Versatz zieht den Rand nach innen. Eine negative Zugstrecke schneidet in den Körper.",
+  "Tap a flat face to offset and pull.": "Tippe auf eine ebene Fläche zum Versetzen und Ziehen.",
+  "Only a flat face can be offset and pulled.": "Nur ebene Flächen lassen sich versetzen und ziehen.",
   "An edge length match refers to a missing edge.": "Eine Kantenlängenbeziehung verweist auf eine fehlende Kante.",
   "Match lengths between straight edges.": "Gleiche die Längen gerader Kanten ab.",
   "Invalid region edge length match.": "Ungültige Kantenlängenbeziehung in der Region.",
