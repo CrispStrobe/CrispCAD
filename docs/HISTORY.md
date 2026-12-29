@@ -11,6 +11,30 @@ Newest first.
 
 ## 2026-12-29
 
+### Body patterns at sketch points (v116, P52)
+
+Choose 2 to 64 points of a drawn sketch. The pattern puts the seed body’s
+origin at each point and keeps its rotation and scale.
+The drawing can lie on a principal plane, a datum plane or a flat face.
+Moving a point moves its copy, and removing or adding other points
+preserves the surviving copy face references. The sketcher can save
+standalone points. The terminal and CLI accept point IDs, local X,Y
+positions or `all`.
+
+The CLI placed three 4 × 6 × 8 mm blocks, moved a point and saved the
+retained v116 pattern. Both kernels measured 576 mm³. Its final bounds
+were [8, -3, -4] to [42, 29, 4] mm. All 43 focused checks and all eight
+desktop and emulated iPad Chromium cases passed. The real CrispWright
+SB3 writer and loader preserved the 76 version fixtures from 41 to 116.
+
+Warming the mesh cache before moving a sketch's supporting body exposed
+stale Manifold placements in both the existing face-path pattern and
+the new point pattern. The cache key now includes the face frame in the
+pattern's construction coordinates. Both kernels agreed after the
+support moved. The point case also agreed after Undo.
+
+Implementation commit `5d5bdf92`.
+
 ### Two-axis linear body patterns (v115, P52)
 
 The Pattern tool, terminal and CLI can create a retained grid on two
