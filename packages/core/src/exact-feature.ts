@@ -33,11 +33,11 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
-import {FACE_SKETCH_DOCUMENT_VERSION,facePathBody} from './face-sketch.js';
-import {CURVED_SKETCH_DOCUMENT_VERSION} from './document-version.js';
+import {FACE_SKETCH_DOCUMENT_VERSION,facePathBody,ownPlacement,placementAfter,placementBack,relativeBodyPlacement,upToFaceBody} from './face-sketch.js';
+import {CURVED_SKETCH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION} from './document-version.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
-import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeature,isFaceSketchOperation,needsFaceSketchVersion} from './face-sketch.js';
+import {FACE_SKETCH_OPERATIONS,FACE_SKETCH_SETTING_KEYS,evaluateFaceSketchFeature,isFaceSketchOperation,needsFaceSketchVersion,needsUpToFaceVersion} from './face-sketch.js';
 import type {FaceSketchSettings} from './face-sketch.js';
 import {SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,SURFACE_OPERATIONS,SURFACE_SETTING_KEYS,checkSheetDisplay,surfaceKey,evaluateSurfaceFeature,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion} from './surfaces.js';
 import type {EvaluatedSurfaceFeature,SheetDisplayFields,SurfaceFeatureSettings} from './surfaces.js';
@@ -173,13 +173,14 @@ export function mapExactFeatureIds<T extends Partial<ExactFeatureSettings>>(node
  if(isEdgeReferences(node.edges))out.edges=mapEdgeReferenceIds(node.edges,map);
  for(const key of ['openFaces','measuredOn','faces'] as const)if(node[key])out[key]=node[key]!.map(face);
  if(node.neutral)out.neutral=face(node.neutral);
+ if(node.upTo)out.upTo=face(node.upTo);
  if(node.on)out.on=face(node.on);
  const others=(node as {others?:string[]}).others;
  if(others)(out as {others?:string[]}).others=others.map(id=>map(id)??id);
  return out;
 }
 /** Every face name a feature's settings mention outside its edges. */
-export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[]),...(node.on?[node.on]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
+export const exactFeatureFaceNames=(node:Partial<ExactFeatureSettings>):string[]=>[...(node.openFaces??[]),...(node.measuredOn??[]),...(node.faces??[]),...(node.neutral?[node.neutral]:[]),...(node.upTo?[node.upTo]:[]),...(node.on?[node.on]:[])].flatMap(choice=>isFaceReference(choice)?[choice.face]:[]);
 
 /** The most seams a display lists. */
 export const MAX_EXACT_SEAMS=4096;
@@ -203,6 +204,7 @@ export function checkExactFeatureShape(raw:Record<string,unknown>,version:number
  if(version<CORNER_RELIEF_DOCUMENT_VERSION&&needsCornerReliefVersion(raw))return false;
  if(version<FACE_SKETCH_DOCUMENT_VERSION&&needsFaceSketchVersion(raw))return false;
  if(version<CURVED_SKETCH_DOCUMENT_VERSION&&(raw as {projected?:unknown}).projected!==undefined)return false;
+ if(version<UP_TO_FACE_DOCUMENT_VERSION&&needsUpToFaceVersion(raw))return false;
  if(raw.others!==undefined&&(!Array.isArray(raw.others)||!raw.others.length||!raw.others.every(id=>hasNode(id)&&id!==raw.id&&id!==raw.source)||new Set(raw.others).size!==raw.others.length))return false;
  if(needsSurfaceVersion(raw)){
   if(version<SURFACE_DOCUMENT_VERSION||!isSurfaceOperation(raw.operation))return false;
@@ -245,8 +247,8 @@ export interface EvaluatedExactFeature {
  shift?:Vec3;turn?:{axis:Vec3;angle:number;through?:Vec3};
  /** Sheet, flange, bend and cutout: everything about them. */
  sheet?:EvaluatedSheetMetal;
- /** Extrude and cut (version 62): the sketch on a face, and whether a cut goes through. */
- sketchId?:string;through?:true;projected?:true;
+ /** Extrude and cut (version 62): the sketch on a face, whether a cut goes through, or up to a target face (version 114). */
+ sketchId?:string;through?:true;projected?:true;upTo?:ExactFaceChoice;
  /** Thicken, join and split (version 63). */
  surface?:EvaluatedSurfaceFeature;
 }
@@ -292,7 +294,7 @@ export function evaluateExactFeature(node:ExactFeature&{id:string},doc:Pick<CadD
   if(needsSheetMetalVersion(node))throw new Error(t('Only a sheet-metal feature has a bend radius, a K-factor or a place on the sheet'));
   if(isFaceSketchOperation(node.operation)){
    if((['endSize','edges','openFaces','direction','corners','distance2','angle','measuredOn','faces','neutral','shift','turn'] as const).some(key=>node[key]!==undefined))throw new Error(t('An extrusion or cut on a face takes a sketch, a distance and whether it goes through, nothing else.'));
-   return evaluateFaceSketchFeature(node as Parameters<typeof evaluateFaceSketchFeature>[0],doc);
+   return evaluateFaceSketchFeature(node as Parameters<typeof evaluateFaceSketchFeature>[0],doc,checkFaceChoice);
   }
   if(FACE_SKETCH_SETTING_KEYS.some(key=>node[key]!==undefined))throw new Error(t('Only an extrusion or cut on a face has a sketch'));
   const size=featureValue(node.size,doc),other=(keys:readonly (keyof ExactFeature)[])=>keys.some(key=>node[key]!==undefined);
@@ -381,6 +383,15 @@ export function exactFeatureKey(doc:CadDocument,id:string):string{
   delete named.sketchId;
   named.sketch=sketch?{plane:typeof sketch.plane==='object'&&'face' in sketch.plane?{...sketch.plane,face:mapFaceNameIds(sketch.plane.face,position)}:sketch.plane,profile,...(sketchBehind(doc,settings.sketchId)?{behind:true}:{})}:null;
   if(sketch)collect(profile);
+ }
+ // Up-to-face referencing another body: track that body's shape and placement relative to this feature.
+ if(settings.upTo){
+  const targetBody=upToFaceBody(doc,id,settings.upTo);
+  if(targetBody&&doc.nodes[targetBody]){
+   const rel=placementAfter(placementBack(ownPlacement(node.transform)),placementAfter(relativeBodyPlacement(doc,targetBody,id),ownPlacement({...doc.nodes[targetBody].transform,scale:[1,1,1]})));
+   const r10=(v:number)=>{const n=Math.round(v*1e10)/1e10;return Object.is(n,-0)?0:n;};
+   named.upToTarget={body:bodyFollowKey(doc,targetBody),m:rel.m.map(r10),d:rel.d.map(r10)};
+  }
  }
  texts.push(...exactFeatureExpressions(node));
  return geometrySignature(canonical(others.length?[1,named,nodes,parametersOf(),others]:[1,named,nodes,parametersOf()]));

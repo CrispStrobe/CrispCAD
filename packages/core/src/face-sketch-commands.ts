@@ -31,15 +31,15 @@ import {editExactFeatureWithKernel,kernelLabel,parseFaceNormal,resolveExactTarge
 import type {CommitWrapper,ExactCommandHost,ExactKernelReport} from './exact-commands.js';
 import {createCadSession} from './session.js';
 import type {CadSession} from './session.js';
-import {faceSketchBody,faceSketchFrame,flatFaceOf} from './face-sketch.js';
+import {faceSketchBody,faceSketchFrame,flatFaceOf,upToFaceBody} from './face-sketch.js';
 import type {FaceFrame,FaceSketchOperation} from './face-sketch.js';
 import {frameAtSpot,nearestOnFace,planeAtSpot,sketchSpot} from './curved-sketch.js';
 import type {MateFaceGeometry} from './mates.js';
 
-const usage=()=>t('Usage: face-sketch extrude <distance> | cut <depth>|through | split | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--on X,Y,Z on a curved face [--straight]] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z].');
+const usage=()=>t('Usage: face-sketch extrude <distance>|up-to <face> | cut <depth>|through|up-to <face> | split | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--offset <mm>] [--on X,Y,Z on a curved face [--straight]] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through|--up-to <face> [--offset <mm>]] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z].');
 export type FaceSketchCommand=
- |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly on?:Vec3;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
- |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly on?:Vec3;readonly invocation:string}
+ |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly upTo?:string;readonly on?:Vec3;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
+ |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly upTo?:string;readonly on?:Vec3;readonly invocation:string}
  |{readonly kind:'frame';readonly body:string;readonly face:string;readonly on?:Vec3;readonly invocation:string};
 
 const quote=(value:string)=>/^[A-Za-z0-9_.,:#~/+@()!=*|-]+$/.test(value)?value:'"'+value.replace(/\\/g,'\\\\').replace(/"/g,'\\"')+'"';
@@ -113,16 +113,24 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
  const checked=(settings:ExactFeatureSettings)=>{evaluateExactFeature({...settings,sketchId:settings.sketchId??'pending',kind:'exact-feature',featureVersion:1,source:'',id:'face-sketch'} as ExactFeature&{id:string},doc);return settings;};
  switch(action){
   case 'extrude':case 'cut':case 'split':{
-   const split=action==='split',amount=split?undefined:rest[0],others=split?rest:rest.slice(1);if(!amount&&!split)throw new Error(usage());
-   const {words,values,flags}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at','--on'],split?[]:['--straight']),{on,onText}=spot(values),straight=flags.has('--straight');
+   const split=action==='split',amount=split?undefined:rest[0];if(!amount&&!split)throw new Error(usage());
+   const isUpTo=!split&&!amount!.quoted&&amount!.value.toLowerCase()==='up-to';
+   if(isUpTo&&!rest[1])throw new Error(usage());
+   const upToWord=isUpTo?checkFaceWord(rest[1].value):undefined;
+   const others=split?rest:isUpTo?rest.slice(2):rest.slice(1);
+   const {words,values,flags}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at','--on',...(isUpTo?['--offset']:[])],split?[]:['--straight']),{on,onText}=spot(values),straight=flags.has('--straight');
    const made=shape(values),face=values.has('--face')?checkFaceWord(values.get('--face')!):made.onFace;
    if(!face)throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
    if(made.onFace&&face!==made.onFace)throw new Error(t`That sketch lies on ${describeFaceName(doc,made.onFace)}; leave out --face or give that face.`);
-   const through=action==='cut'&&!amount!.quoted&&amount!.value.toLowerCase()==='through',size=split?0:through?10:scalar(amount!.value);
+   if(isUpTo&&on)throw new Error(t('Up to face is only supported for sketches on a flat face.'));
+   const through=!isUpTo&&action==='cut'&&!amount!.quoted&&amount!.value.toLowerCase()==='through';
+   const size=split?0:isUpTo?(values.has('--offset')?scalar(values.get('--offset')!):0):through?10:scalar(amount!.value);
    if(split&&on)throw new Error(t('Only a sketch on a flat face splits it.'));
-   const settings=checked({operation:split?'mark':action as FaceSketchOperation,size,...(through?{through:true as const}:{}),...(straight?{projected:true as const}:{})});
+   const upToChoice=upToWord?(isExactFaceName(upToWord)?{face:upToWord}:{faceNormal:parseFaceNormal(upToWord),outermost:true as const}):undefined;
+   const settings=checked({operation:split?'mark':action as FaceSketchOperation,size,...(through?{through:true as const}:{}),...(upToChoice?{upTo:upToChoice}:{}),...(straight?{projected:true as const}:{})});
    const target=body(words,face);
-   return {kind:'feature',body:target,face,...(on?{on}:{}),shape:made.shape,settings,invocation:`face-sketch ${action} ${split?'':`${through?'through':quote(written(size))} `}${quote(target)} --face ${quote(face)}${onText}${straight?' --straight':''}${made.text}`};
+   const offsetText=isUpTo&&values.has('--offset')?` --offset ${quote(written(size))}`:'';
+   return {kind:'feature',body:target,face,...(upToWord?{upTo:upToWord}:{}),...(on?{on}:{}),shape:made.shape,settings,invocation:`face-sketch ${action} ${split?'':isUpTo?`up-to ${quote(upToWord!)} `:`${through?'through':quote(written(size))} `}${quote(target)} --face ${quote(face)}${offsetText}${onText}${straight?' --straight':''}${made.text}`};
   }
   case 'sketch':{
    const {words,values}=readOptions(rest,['--face','--rect','--circle','--outline','--sketch','--at','--name','--on'],[]),{on,onText}=spot(values);
@@ -139,21 +147,33 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
   }
   case 'edit':{
    const [which,...others]=rest;if(!which)throw new Error(usage());
-   const {words,values,flags}=readOptions(others,['--distance','--depth','--face','--on'],['--through','--straight','--rolled']),{on,onText}=spot(values);
+   const {words,values,flags}=readOptions(others,['--distance','--depth','--up-to','--offset','--face','--on'],['--through','--straight','--rolled']),{on,onText}=spot(values);
    if(words.length)throw new Error(usage());
    const ids=Object.keys(doc.nodes).filter(id=>id===which.value||doc.nodes[id].name===which.value),id=ids.length===1?ids[0]:undefined,node=id?doc.nodes[id]:undefined;
    if(node?.kind!=='exact-feature'||!node.sketchId)throw new Error(t`No extrusion or cut on a face is called ${which.value}.`);
    const kept=Object.fromEntries(EXACT_FEATURE_SETTING_KEYS.filter(key=>node[key]!==undefined).map(key=>[key,node[key]])) as unknown as ExactFeatureSettings;
-   const amount=values.get('--distance')??values.get('--depth');
-   if(values.has('--distance')&&values.has('--depth')||flags.has('--through')&&amount!==undefined)throw new Error(usage());
-   const settings:ExactFeatureSettings={...kept,...(amount!==undefined?{size:scalar(amount)}:{})};
-   if(node.operation==='mark'&&(amount!==undefined||flags.size))throw new Error(t('A split face has no depth.'));
-   if(flags.has('--through'))settings.through=true;else if(amount!==undefined)delete settings.through;
+   const amount=values.get('--distance')??values.get('--depth'),upToRaw=values.get('--up-to'),offsetRaw=values.get('--offset');
+   if(values.has('--distance')&&values.has('--depth')||flags.has('--through')&&(amount!==undefined||upToRaw!==undefined||offsetRaw!==undefined)||amount!==undefined&&(upToRaw!==undefined||offsetRaw!==undefined))throw new Error(usage());
+   const upToWord=upToRaw!==undefined?checkFaceWord(upToRaw):undefined;
+   const settings:ExactFeatureSettings={...kept};
+   if(node.operation==='mark'&&(amount!==undefined||upToWord!==undefined||offsetRaw!==undefined||flags.size))throw new Error(t('A split face has no depth.'));
+   if(upToWord!==undefined){
+    delete settings.through;delete settings.projected;
+    settings.upTo=isExactFaceName(upToWord)?{face:upToWord}:{faceNormal:parseFaceNormal(upToWord),outermost:true as const};
+    settings.size=offsetRaw!==undefined?scalar(offsetRaw):0;
+   }else if(offsetRaw!==undefined){
+    if(!settings.upTo)throw new Error(usage());
+    settings.size=scalar(offsetRaw);
+   }else if(flags.has('--through')){
+    settings.through=true;delete settings.upTo;
+   }else if(amount!==undefined){
+    settings.size=scalar(amount);delete settings.through;delete settings.upTo;
+   }
    if(flags.has('--straight')&&flags.has('--rolled')||on&&!values.has('--face'))throw new Error(usage());
    if(flags.has('--straight'))settings.projected=true;else if(flags.has('--rolled'))delete settings.projected;
    checked(settings);
    const face=values.has('--face')?checkFaceWord(values.get('--face')!):undefined;
-   return {kind:'edit',id:id!,settings,...(face?{face}:{}),...(on?{on}:{}),invocation:`face-sketch edit ${quote(id!)}${amount!==undefined?` --${values.has('--depth')?'depth':'distance'} ${quote(amount)}`:''}${flags.has('--through')?' --through':''}${flags.has('--straight')?' --straight':flags.has('--rolled')?' --rolled':''}${face?` --face ${quote(face)}${onText}`:''}`};
+   return {kind:'edit',id:id!,settings,...(face?{face}:{}),...(upToWord?{upTo:upToWord}:{}),...(on?{on}:{}),invocation:`face-sketch edit ${quote(id!)}${amount!==undefined?` --${values.has('--depth')?'depth':'distance'} ${quote(amount)}`:''}${upToWord!==undefined?` --up-to ${quote(upToWord)}`:''}${offsetRaw!==undefined?` --offset ${quote(offsetRaw)}`:''}${flags.has('--through')?' --through':''}${flags.has('--straight')?' --straight':flags.has('--rolled')?' --rolled':''}${face?` --face ${quote(face)}${onText}`:''}`};
   }
   default:throw new Error(usage());
  }
@@ -169,7 +189,8 @@ export function bodyAlone(doc:CadDocument,...ids:string[]):CadDocument{
  const keep=new Set<string>(),visit=(key:string)=>{if(keep.has(key)||!doc.nodes[key])return;keep.add(key);modelInputs(doc.nodes[key]).forEach(visit);};
  ids.forEach(visit);
  const {joints:_j,tracers:_t,drawings:_d,assembly:_a,modelSource:_m,...rest}=doc as CadDocument&Record<string,unknown>;
- const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];return node.kind==='instance'&&!ids.includes(node.source)?[node.source]:node.kind==='loft'?loftBodies(node).filter(body=>!ids.includes(body)):[];});
+ const parts=[...keep].flatMap(key=>{const node=doc.nodes[key];if(node.kind==='instance'&&!ids.includes(node.source))return [node.source];if(node.kind==='loft')return loftBodies(node).filter(body=>!ids.includes(body));if(node.kind==='exact-feature'&&node.upTo){const other=upToFaceBody(doc,key,node.upTo);return other&&!ids.includes(other)?[other]:[];}return [];});
+ parts.forEach(visit);
  return {...rest,roots:[...ids,...new Set(parts)],nodes:Object.fromEntries([...keep].map(key=>[key,doc.nodes[key]])),
   ...(doc.parametric?{parametric:{...doc.parametric,bindings:doc.parametric.bindings.filter(binding=>keep.has(binding.nodeId))}}:{})} as CadDocument;
 }
@@ -208,26 +229,37 @@ export async function runFaceSketchCommand(session:CadSession,host:ExactCommandH
  const unchanged=()=>{if(session.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));};
  if(command.kind==='edit'){
   const node=doc.nodes[command.id] as ExactFeature&{id:string;name:string};
-  let face:string|undefined,plane:SketchFacePlane|undefined;
-  if(command.face){
+  let face:string|undefined,plane:SketchFacePlane|undefined,settings=command.settings,invocation=command.invocation;
+  if(command.face||(command.upTo&&!isExactFaceName(command.upTo))){
    // Another face of the same body: the feature's source, as it is listed for a feature on it.
    const listed=await bodyFaces(host,bodyAlone(doc,node.source),node.source,options.signal);
-   ({name:face,plane}=chooseFace(doc,node.source,listed,command.face,command.on));
+   if(command.face)({name:face,plane}=chooseFace(doc,node.source,listed,command.face,command.on));
+   if(command.upTo&&!isExactFaceName(command.upTo)){
+    const upToName=chooseFace(doc,node.source,listed,command.upTo).name;
+    settings={...settings,upTo:{face:upToName}};
+    invocation=invocation.replace(` --up-to ${quote(command.upTo)}`,` --up-to ${quote(upToName)}`);
+   }
   }
-  const done=await editExactFeatureWithKernel(session,host,command.id,command.settings,{signal:options.signal,record:options.record,invocation:command.invocation,...(plane?{sketch:{plane}}:{})});
+  const done=await editExactFeatureWithKernel(session,host,command.id,settings,{signal:options.signal,record:options.record,invocation,...(plane?{sketch:{plane}}:{})});
   return {...done,output:done.output+(face?'\n'+t`On ${describeFaceName(session.state.document,face)}.`:'')};
  }
  const faces=await bodyFaces(host,doc,command.body,options.signal);unchanged();
  const stored=command.kind==='feature'&&'sketch' in command.shape?doc.sketches?.[command.shape.sketch]?.plane:undefined,on=stored&&typeof stored==='object'&&'at' in stored?sketchSpot(doc,command.body,stored):command.on;
  const {name,plane,frame}=chooseFace(doc,command.body,faces,command.face,on),places=frame?formatFaceFrame(frame):t`0, 0 at the point of the face nearest to ${formatVector(on!)}`,where=describeFaceName(doc,name);
  if(command.kind==='frame')return {output:`${where} (${name}): ${places}`,edited:false,invocation:command.invocation,...(frame?{frame}:{})};
- const invocation=command.invocation.replace(` --face ${quote(command.face)}`,` --face ${quote(name)}`);
+ let invocation=command.invocation.replace(` --face ${quote(command.face)}`,` --face ${quote(name)}`);
+ let settings=command.settings;
+ if(command.kind==='feature'&&command.upTo&&!isExactFaceName(command.upTo)&&settings){
+  const upToName=chooseFace(doc,command.body,faces,command.upTo).name;
+  settings={...settings,upTo:{face:upToName}};
+  invocation=invocation.replace(` up-to ${quote(command.upTo)} `,` up-to ${quote(upToName)} `);
+ }
  if(command.kind==='sketch'){
   const profile=(command.shape as {profile:SketchProfile}).profile;
   const id=record(invocation,()=>session.addSketch(profile,{name:command.name??t('Sketch on face'),plane}));
   return {output:t`Sketch ${id} on ${where} (${name}): ${places}`,edited:true,invocation,ids:[id],...(frame?{frame}:{})};
  }
- const done=await runFaceSketchFeature(session,host,{source:command.body,sketch:'sketch' in command.shape?command.shape.sketch:{profile:command.shape.profile,plane,name:t('Sketch on face')},settings:command.settings!},{...options,invocation});
+ const done=await runFaceSketchFeature(session,host,{source:command.body,sketch:'sketch' in command.shape?command.shape.sketch:{profile:command.shape.profile,plane,name:t('Sketch on face')},settings:settings!},{...options,invocation});
  const label=command.settings!.operation==='cut'?t('Cut into a face'):command.settings!.operation==='mark'?t('Split face'):t('Extrusion on a face');
  return {...done,output:[t`${label} (${kernelLabel(done.kernel!)}), on ${where}:`,done.output,places].join('\n'),...(frame?{frame}:{})};
 }

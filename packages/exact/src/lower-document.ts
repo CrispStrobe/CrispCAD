@@ -12,8 +12,8 @@ import {domeFace} from './dome-faces.js';
 import {halfSpace,hasSplitFaces,keepPieces,offsetPieces,pieceFaces,splitFaceName,splitFaces,wholeFace} from './split-faces.js';
 import {lowerLoft} from './loft.js';
 import {exactRib} from './rib.js';
-import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline,bodyUsesSketch,facePathBody,faceSketchFrame,flatFaceOf,isFacePlane,placeFaceFrame,relativeBodyPlacement,sweepSource} from '@brickwright/cad-core';
-import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,FaceFrame,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
+import {t,smoothMeshForm,numberedMeshes,drawingRegions,modelInputs,crowdedMeshes,sheetMessage,compileCode,distanceToMesh,shortHash,holeProfile,evaluateExactFeature,exactFeatureFaceNames,describeFaceName,exactCopyFaceName,exactFaceName,exactFeatureKey,exactMadeFaceName,isEdgeReferences,isExactFaceName,isOldEdgeReference,resolveEdgeGroup,isOldFaceName,resolveEdgeReferences,ExactEdgeReferenceError,ExactEdgeGroupError,EXACT_DISPLAY_TOLERANCE,NUMBERED_FACE_KINDS,rotationMatrix,evaluateExtrusion,evaluateMirror,evaluatePattern,evaluateSplit,evaluateRib,evaluateRevolution,evaluateSketchRegion,featureValue,identityTransform,sketchBulgeMidpoint,sketchOutline,bodyUsesSketch,facePathBody,faceSketchFrame,flatFaceOf,isFacePlane,ownPlacement,placeFaceFrame,placementAfter,placementBack,relativeBodyPlacement,sweepSource,upToFaceBody} from '@brickwright/cad-core';
+import type {CadDocument,CodeShape,DrawnLoop,EvaluatedExactFeature,ExactEdgeReference,ExactFaceChoice,ExactFaceSelector,ExactNeutralPlane,FaceFrame,FaceOnBody,PlanarSketch,SketchLoop,SketchPoint,SolidNode,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactProfile,ExactSolid,NeutralPlane,PathSegment} from '@crispcad/exact-kernel';
 import {meshSolid,smoothMeshSolid} from './mesh-solid.js';
@@ -496,7 +496,24 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     }
     if(feature.sketchId){
      // A sketch on a face of the source, extruded from it or cut into it (face-sketch.ts); its new faces are named.
-     solid=applyFaceSketch(k,doc,node,source,feature,sketch=>sketchProfile(k,sketch,doc));
+     const resolveUpTo=(choice:ExactFaceChoice):FaceOnBody=>{
+      const otherBody=upToFaceBody(doc,id,choice);
+      if(otherBody&&doc.nodes[otherBody]&&'face' in choice){
+       const otherSolid=lowerNode(k,doc,otherBody,bodyId,cache,limits,true,breps,notes,checks);
+       const pieces=k.topology(otherSolid).faces.filter(f=>f.name===choice.face);
+       const found=flatFaceOf(pieces,()=>describeFaceName(doc,choice.face));
+       const {m,d}=placementAfter(placementBack(ownPlacement(node.transform)),relativeBodyPlacement(doc,otherBody,id));
+       const pt=found.point,nm=found.normal;
+       const point:Vec3=[m[0]*pt[0]+m[1]*pt[1]+m[2]*pt[2]+d[0],m[3]*pt[0]+m[4]*pt[1]+m[5]*pt[2]+d[1],m[6]*pt[0]+m[7]*pt[1]+m[8]*pt[2]+d[2]];
+       const {m:inv}=placementBack({m,d});
+       const nx=inv[0]*nm[0]+inv[3]*nm[1]+inv[6]*nm[2],ny=inv[1]*nm[0]+inv[4]*nm[1]+inv[7]*nm[2],nz=inv[2]*nm[0]+inv[5]*nm[1]+inv[8]*nm[2];
+       const nl=Math.hypot(nx,ny,nz)||1;
+       return {point,normal:[nx/nl,ny/nl,nz/nl]};
+      }
+      const {faces}=k.topology(source),found=featureFaces(k,doc,source,[choice]).map(index=>faces[index]);
+      return flatFaceOf(found,()=>'face' in choice?describeFaceName(doc,choice.face):choice.faceNormal.join(','));
+     };
+     solid=applyFaceSketch(k,doc,node,source,feature,sketch=>sketchProfile(k,sketch,doc),resolveUpTo);
      checks?.feature(doc,node,feature,source,solid,()=>displayTessellationOf(k,solid,node.name));
      break;
     }

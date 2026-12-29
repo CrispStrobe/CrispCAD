@@ -11,6 +11,13 @@ Newest first.
 
 ## 2026-12-29
 
+### Up-to-face extrusion and cut end condition (v114, P52)
+
+- **Document model & recompute (`UP_TO_FACE_DOCUMENT_VERSION = 114`):** `FaceSketchSettings` and `exact-feature` nodes now support `upTo?: ExactFaceChoice` with a signed offset in `size` (mm; `0` = flush, negative stops short of the target face, positive extends past it), gated to document version 114 and validated against invalid combinations (`through` + `upTo`, `projected` + `upTo`, `mark` + `upTo`). `upToFaceBody` and `exactFeatureKey` track both same-body and cross-body flat target faces (hashing the target body's follow key and relative transform) so resizing, moving, or rotating the target body marks the feature stale and recomputes cleanly; `kept-solids.ts` bypasses the single-body cache when `upTo` references another body.
+- **Exact B-rep geometry:** `upToPrism` in `packages/exact/src/face-sketch.ts` builds an exact-height prism for parallel target faces and trims an overlong prism with `halfSpace` for angled/sloped target faces, preserving sheet-metal detection and volume/touch checks while cleanly refusing same-face, parallel-to-direction, behind-sketch, and curved-face targets. `lower-document.ts` resolves both same-body and cross-body faces into the source body's local frame (including inverse-transpose normal transform).
+- **Commands, editor & i18n:** Added `face-sketch extrude up-to <face> … [--offset <mm>]`, `face-sketch cut up-to <face> … [--offset <mm>]`, and `face-sketch edit <feature> --up-to <face> [--offset <mm>]` (resolving direction words like `bottom` to stable face names), updated `faceSketchTool` with `End at face` and `Offset from face (mm)` controls alongside the existing `"Through the whole body"` checkbox, added all German translations (`npm run check:i18n` green), and added a v114 round-trip case in `scripts/verify-brickwright.mjs`.
+- **Tests:** `tests/up-to-face.test.ts` (5/5 dual-kernel tests covering pocket-with-floor-offset + height tracking + edit transitions, same-body stepped extrude flush & offset, cross-body target tracking across moves/resizes, angled/sloped miter cap, and v114 gating/refusals), `tests/face-sketch.test.ts` (10/10), `tests/face-path.test.ts` (5/5), `tests/replace-face.test.ts` (10/10), `tests/exact-features.test.ts` (12/12), `tests/tool-session.test.ts` (6/6), `tests/mcp-face-sketch.test.ts` (3/3), and Playwright `tests/browser/face-sketch.spec.ts` (10/10 on `chromium` + `ipad`).
+
 ### Publish the standalone web editor with document 113 (P51)
 
 The [web app](https://crispstrobe.github.io/CrispCAD/) serves CrispCAD

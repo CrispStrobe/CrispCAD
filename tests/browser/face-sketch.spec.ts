@@ -108,3 +108,33 @@ test('a pocket whose face is gone says so and is repaired by tapping another fac
  await m.press(panel.getByRole('button',{name:'Apply'}));await expect(panel).toBeHidden({timeout:90_000});await ready(page);
  expect(await m.volume('Cut in Block')).toBeCloseTo(24000-180,3);
 });
+
+test('cuts a pocket up to the bottom face with a floor offset and saves v114',async({page},info)=>{
+ test.setTimeout(300_000);
+ await openModel(page,session=>{
+  const box=addBlock(session,[40,30,20]);
+  session.addSketch({kind:'rectangle',id:'r',width:10,depth:10},{name:'PocketSketch',plane:{face:`${box}:f1`}});
+ });
+ const m=modelling(page,info);
+ await m.press(page.getByRole('button',{name:'Extrude or cut: PocketSketch'}));
+ const panel=panelOf(page,'Extrude or cut');
+ await expect(panel).toBeVisible({timeout:90_000});
+ await exact(panel);
+ // Select Bottom as End at face and set Offset from face (mm) to -2 (leaving 2 mm floor -> 18 mm cut).
+ const endSelect=panel.getByRole('combobox',{name:'End at face'});
+ await expect(endSelect).toBeVisible();
+ await endSelect.selectOption({label:'Bottom'});
+ const offset=panel.getByRole('textbox',{name:'Offset from face (mm)'});
+ await expect(offset).toBeVisible();
+ await offset.fill('-2');
+ await offset.blur();
+ await expect(panel).toContainText('cut up to Bottom');
+ await exact(panel);
+ await m.press(panel.getByRole('button',{name:'Apply'}));
+ await expect(panel).toBeHidden({timeout:90_000});
+ await ready(page);
+ // 40*30*20 - 10*10*18 = 24000 - 1800 = 22200 mm³.
+ expect(await m.volume('Cut in Block')).toBeCloseTo(22200,1);
+ const saved=await page.evaluate(()=>JSON.parse(localStorage.getItem('brickwright-cad:standalone:v1')||'{}') as {version?:number});
+ expect(saved.version).toBe(114);
+});

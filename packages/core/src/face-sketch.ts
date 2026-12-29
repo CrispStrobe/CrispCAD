@@ -26,6 +26,7 @@ import {moveMatrix} from './pattern-path.js';
 import {describeFaceName,isExactFaceName,splitExactFaceName} from './exact-edge-references.js';
 import {isOpenProfile,evaluatePattern,evaluateMirror,featureValue} from './features.js';
 import type {FeatureScalar,PlanarSketch,SketchFaceFrame,SketchFacePlane} from './features.js';
+import type {ExactFaceChoice} from './exact-feature.js';
 import {constructionInputs} from './document.js';
 import type {CadDocument,SolidNode,Transform,Vec3} from './document.js';
 
@@ -42,8 +43,10 @@ export interface FaceSketchSettings {
  through?:true;
  /** Sketch on a cylinder or cone (version 95): pushed straight on instead of rolled on. */
  projected?:true;
+ /** Extrude or cut up to a target flat face (document version 114); `size` is the signed offset (mm) from that face. */
+ upTo?:ExactFaceChoice;
 }
-export const FACE_SKETCH_SETTING_KEYS=['sketchId','through','projected'] as const;
+export const FACE_SKETCH_SETTING_KEYS=['sketchId','through','projected','upTo'] as const;
 /** The face a sketch lies on: X along `u`, Y along `v`, the outward normal `n`, 0, 0 at `origin`. */
 export interface FaceFrame {readonly origin:Vec3;readonly u:Vec3;readonly v:Vec3;readonly n:Vec3}
 /** One face of a body as the exact kernel lists it: a point on it and its outward normal, in the frame its body is placed in. */
@@ -51,6 +54,8 @@ export interface FaceOnBody {readonly point:readonly number[];readonly normal:re
 
 /** Whether settings hold what only document version 62 can. */
 export const needsFaceSketchVersion=(feature:object&{operation?:unknown}):boolean=>isFaceSketchOperation(feature.operation)||FACE_SKETCH_SETTING_KEYS.some(key=>(feature as Record<string,unknown>)[key]!==undefined);
+/** Whether settings use up-to-face end condition (document version 114). */
+export const needsUpToFaceVersion=(feature:object):boolean=>(feature as {upTo?:unknown}).upTo!==undefined;
 /** Whether a document holds a sketch on a face or a feature of version 62. */
 export const documentUsesFaceSketches=(doc:Pick<CadDocument,'sketches'|'nodes'>):boolean=>
  Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object')||Object.values(doc.nodes).some(node=>node.kind==='exact-feature'&&needsFaceSketchVersion(node));
@@ -84,13 +89,24 @@ export const documentUsesFacePathFrames=(doc:Pick<CadDocument,'sketches'>):boole
  Object.values(doc.sketches??{}).some(sketch=>typeof sketch.plane==='object'&&'face' in sketch.plane&&sketch.plane.frame!==undefined);
 
 /** Validated settings of `extrude` and `cut`, with the size resolved. */
-export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;size:FeatureScalar;sketchId?:unknown;through?:unknown;projected?:unknown},doc:Pick<CadDocument,'parametric'>):{operation:FaceSketchOperation;size:number;sketchId:string;through?:true;projected?:true}{
+export function evaluateFaceSketchFeature(node:{operation:FaceSketchOperation;size:FeatureScalar;sketchId?:unknown;through?:unknown;projected?:unknown;upTo?:unknown},doc:Pick<CadDocument,'parametric'>,checkFace?:(value:unknown)=>ExactFaceChoice):{operation:FaceSketchOperation;size:number;sketchId:string;through?:true;projected?:true;upTo?:ExactFaceChoice}{
  if(typeof node.sketchId!=='string'||!node.sketchId)throw new Error(t('Choose the sketch on a face to extrude or cut.'));
  if(node.through!==undefined&&(node.through!==true||node.operation!=='cut'))throw new Error(t('Only a cut can go through the whole body.'));
  if(node.projected!==undefined&&node.projected!==true)throw new Error(t('Say whether the sketch is pushed straight onto the face with true, or leave it out.'));
  // A mark only splits the face along the sketch (version 109).
- if(node.operation==='mark'){if(node.projected!==undefined)throw new Error(t('Only a sketch on a flat face splits it.'));return {operation:node.operation,size:0,sketchId:node.sketchId};}
+ if(node.operation==='mark'){
+  if(node.projected!==undefined)throw new Error(t('Only a sketch on a flat face splits it.'));
+  if(node.upTo!==undefined)throw new Error(t('A split face has no end face.'));
+  return {operation:node.operation,size:0,sketchId:node.sketchId};
+ }
  const size=featureValue(node.size,doc);
+ if(node.upTo!==undefined){
+  if(node.through)throw new Error(t('Choose either through or up to a face, not both.'));
+  if(node.projected)throw new Error(t('Up to face is only supported for sketches on a flat face.'));
+  const upTo=checkFace?checkFace(node.upTo):node.upTo as ExactFaceChoice;
+  if(!(Math.abs(size)<=1e4))throw new Error(t('Up-to-face offset must be between -10000 and 10000 mm.'));
+  return {operation:node.operation,size,sketchId:node.sketchId,upTo};
+ }
  if(!(size>=.01&&size<=1e5))throw new Error(node.operation==='cut'?t('Cut to a depth between 0.01 and 100000 mm, or through.'):t('Extrude by 0.01 to 100000 mm.'));
  return {operation:node.operation,size,sketchId:node.sketchId,...(node.through?{through:true as const}:{}),...(node.projected?{projected:true as const}:{})};
 }
@@ -246,4 +262,17 @@ export function facePathBody(doc:CadDocument,plane:SketchFacePlane,avoid?:(bodyI
   try{faceLeafPlacement(doc,plane.frame.body,plane.face);return plane.frame.body;}catch{/* Face no longer on stored body. */}
  }
  return root;
+}
+/** If `upTo` names a face on a DIFFERENT body from `featureId`'s source, returns that other top-level body ID; otherwise `undefined` (same body). */
+export function upToFaceBody(doc:CadDocument,featureId:string,upTo?:ExactFaceChoice):string|undefined{
+ if(!upTo||!('face' in upTo))return undefined;
+ const node=doc.nodes[featureId];
+ if(node?.kind==='exact-feature'){
+  try{faceLeafPlacement(doc,node.source,upTo.face);return undefined;}catch{/* Not a face of source; check other bodies. */}
+ }
+ const seen=new Set<string>(),reaches=(id:string):boolean=>{if(id===featureId)return true;if(seen.has(id)||!doc.nodes[id])return false;seen.add(id);return constructionInputs(doc.nodes[id]).some(reaches);};
+ return doc.roots.find(root=>{
+  if(reaches(root))return false;
+  try{faceLeafPlacement(doc,root,upTo.face);return true;}catch{return false;}
+ });
 }

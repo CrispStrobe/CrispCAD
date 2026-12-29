@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Solids that took long to build, kept between requests: a bevel on a knurled grip lists its edges, builds the
 // feature and measures it, and each of these requests would join the same ridges again.
-import {documentGeometryKey,isFacePlane,isOldFaceName,isSurfaceOperation,identityTransform,modelInputs,nodeSketchIds,numberedMeshes} from '@brickwright/cad-core';
+import {documentGeometryKey,isFacePlane,isOldFaceName,isSurfaceOperation,identityTransform,modelInputs,nodeSketchIds,numberedMeshes,upToFaceBody} from '@brickwright/cad-core';
 import type {CadDocument,SolidNode} from '@brickwright/cad-core';
 import type {ExactKernel,ExactSolid,ExactTopology,SmlibKernel} from '@crispcad/exact-kernel';
 import type {FaceNotes} from './lower-document.js';
@@ -50,7 +50,7 @@ export function keepSolids(k:ExactKernel,worthMs=WORTH_MS):{kernel:ExactKernel;k
    const visit=(at:string)=>{if(nodes[at])return;const node=doc.nodes[at];nodes[at]=node;if(STEPS.has(node.kind)||nodeSketchIds(node).some(k=>{const s=doc.sketches?.[k];return !!s&&isFacePlane(s.plane);}))steps=true;else modelInputs(node).forEach(visit);};
    let base=id;
    for(let node=doc.nodes[base];node.kind==='exact-feature';node=doc.nodes[base]){
-    if(isSurfaceOperation(node.operation))return undefined;
+    if(isSurfaceOperation(node.operation)||(node.upTo&&upToFaceBody(doc,base,node.upTo)))return undefined;
     const {display:_,...rest}=node;nodes[base]=rest as SolidNode;base=node.source; // Its drawing is made from the solid.
    }
    visit(base);
