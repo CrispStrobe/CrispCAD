@@ -36,3 +36,26 @@ it('bounds a DXF by the cropped arc even when its circle center is off the page'
  const xMax=Number(dxf.match(/\$EXTMAX\r?\n +10\r?\n([^\r\n]+)/)?.[1]);
  expect(xMax).toBeCloseTo(180.046,3);
 });
+
+it('clips hole center marks and bolt-circle pitch arcs inside the magnified detail view',()=>{
+ const page:DrawingLayout={width:297,height:210,paths:[],texts:[],circles:[],anchors:[],annotationIssues:[],factor:1};
+ const view={left:24,bottom:80,width:40,height:40,origin:[-20,-20] as [number,number]};
+ const exact:ExactViewLines={
+  arcs:[{center:[30,20],radius:2,start:0,sweep:2*Math.PI,hidden:false}],
+  ellipses:[],polylines:[],
+ };
+ const centers={
+  marks:[{center:[30,20] as [number,number],radius:2,angle:0}],
+  rings:[{center:[20,20] as [number,number],radius:10}],
+ };
+ addDrawingDetail(page,{view:0,center:[10,0],radius:4,magnification:3},view,exact,new Float64Array(),false,120,80,'1:1',centers);
+ // Two clipped center-mark segments centered at destination [132, 92], arm = 2*3 + 2 = 8 mm (inside detail radius 12 mm).
+ const centerLines=page.paths.filter(p=>p.stroke==='center');
+ expect(centerLines).toHaveLength(2);
+ expect(centerLines[0].points).toEqual([[124,92],[140,92]]);
+ expect(centerLines[1].points).toEqual([[132,84],[132,100]]);
+ // Clipped bolt-circle pitch arc magnified to radius 10 * 3 = 30 mm.
+ const pitchArc=page.circles.find(c=>c.centerline&&c.arc);
+ expect(pitchArc).toBeDefined();
+ expect(pitchArc!.radius).toBeCloseTo(30,8);
+});

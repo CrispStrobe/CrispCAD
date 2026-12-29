@@ -170,7 +170,7 @@ it('keeps an exact clipped detail arc and native bolt circle through all four dr
  const page=layoutDrawing(doc,{...exactSheet,hiddenLines:false,centerMarks:true,
   detail:{view:0,center:[11,0],radius:3,magnification:3}},projection);
  const radius=projection.holes[0][0].radius;
- expect(page.circles.filter(circle=>circle.centerline).map(circle=>circle.radius)).toEqual([10,3]);
+ expect(page.circles.filter(circle=>circle.centerline).map(circle=>circle.radius)).toEqual([10,30,3]);
  expect(page.circles).toContainEqual(expect.objectContaining({radius:expect.closeTo(radius*3,8),arc:expect.anything()}));
  expect(page.texts.some(label=>label.text==='Detail A · 3:1')).toBe(true);
  expect(page.texts.some(label=>label.text.startsWith('Isometric view'))).toBe(false);
@@ -179,11 +179,13 @@ it('keeps an exact clipped detail arc and native bolt circle through all four dr
  for(const layout of [dwg,dxf]){
   const entities=[...layout.entities];
   expect(entities.filter(e=>e.objectName==='CIRCLE'&&e.layer?.name==='CENTER')).toHaveLength(2);
+  expect(entities.some(e=>e.objectName==='ARC'&&e.layer?.name==='CENTER')).toBe(true);
   expect(entities.some(e=>e.objectName==='ARC'&&e.layer?.name==='VISIBLE')).toBe(true);
  }
  const svg=drawingSvg(page,'Plate');
  expect(svg.match(/<circle class="centerline"/g)).toHaveLength(2);
+ expect(svg).toContain('<path class="centerline"');
  expect(svg).toContain('Detail A · 3:1');
  const pdf=new TextDecoder().decode(exportDrawingPdf(page,'Plate').bytes);
- expect(pdf.match(/\[3.5 0.9 0.7 0.9\] 0 d/g)).toHaveLength(2);
+ expect(pdf.match(/\[3.5 0.9 0.7 0.9\] 0 d/g)).toHaveLength(3);
 });

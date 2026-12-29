@@ -36,7 +36,7 @@ import type {FaceFrame,FaceSketchOperation} from './face-sketch.js';
 import {frameAtSpot,nearestOnFace,planeAtSpot,sketchSpot} from './curved-sketch.js';
 import type {MateFaceGeometry} from './mates.js';
 
-const usage=()=>t('Usage: face-sketch extrude <distance>|up-to <face> | cut <depth>|through|up-to <face> | split | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--offset <mm>] [--on X,Y,Z on a curved face [--straight]] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through|--up-to <face> [--offset <mm>]] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z].');
+const usage=()=>t('Usage: face-sketch extrude <distance>|up-to <face> | cut <depth>|through|up-to <face> | split | sketch ["body"|id] --face <face> --rect <width>x<height>|--circle <diameter>|--slot <length>x<width>|--polygon <sides>x<across-flats>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--angle <deg>] [--offset <mm>] [--on X,Y,Z on a curved face [--straight]] [--name "name"]; face-sketch edit <feature> [--distance <mm>|--depth <mm>|--through|--up-to <face> [--offset <mm>]] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z].');
 export type FaceSketchCommand=
  |{readonly kind:'feature'|'sketch';readonly body:string;readonly face:string;readonly upTo?:string;readonly on?:Vec3;readonly shape:{readonly sketch:string}|{readonly profile:SketchProfile};readonly name?:string;readonly settings?:ExactFeatureSettings;readonly invocation:string}
  |{readonly kind:'edit';readonly id:string;readonly settings:ExactFeatureSettings;readonly face?:string;readonly upTo?:string;readonly on?:Vec3;readonly invocation:string}
@@ -47,6 +47,12 @@ const number=(value:number)=>String(Number(value.toPrecision(12))+0);
 const written=(value:FeatureScalar)=>typeof value==='number'?number(value):value;
 const decimal=/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const FACE_WORDS=new Set(['top','bottom','front','back','left','right','+x','-x','+y','-y','+z','-z']);
+const tidy=(value:number)=>Number(value.toFixed(9))+0;
+const place2d=(x:number,y:number,at:[number,number],angleDeg:number):[number,number]=>{
+ if(!angleDeg)return [tidy(at[0]+x),tidy(at[1]+y)];
+ const rad=angleDeg*Math.PI/180,c=Math.cos(rad),s=Math.sin(rad);
+ return [tidy(at[0]+x*c-y*s),tidy(at[1]+x*s+y*c)];
+};
 
 function readOptions(tokens:readonly CommandToken[],valued:readonly string[],flags:readonly string[]):{words:CommandToken[];values:Map<string,string>;flags:Set<string>}{
  const words:CommandToken[]=[],values=new Map<string,string>(),found=new Set<string>();
@@ -89,25 +95,50 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
  };
  /** The shape and how it was written. */
  const shape=(values:ReadonlyMap<string,string>):{shape:{sketch:string}|{profile:SketchProfile};text:string;onFace?:string}=>{
-  const given=['--rect','--circle','--outline','--sketch'].filter(key=>values.has(key));
-  if(given.length!==1)throw new Error(t('Give one shape: --rect, --circle, --outline or --sketch.'));
+  const given=['--rect','--circle','--slot','--polygon','--outline','--sketch'].filter(key=>values.has(key));
+  if(given.length!==1)throw new Error(t('Give one shape: --rect, --circle, --slot, --polygon, --outline or --sketch.'));
   const at=values.has('--at')?pair(values.get('--at')!):[0,0] as [number,number],atText=values.has('--at')?` --at ${quote(values.get('--at')!)}`:'';
+  const hasAngle=values.has('--angle'),angleDeg=hasAngle?featureValue(scalar(values.get('--angle')!),doc):0;
+  if(hasAngle&&!(Number.isFinite(angleDeg)&&Math.abs(angleDeg)<=360))throw new Error(t('Give a rotation angle between -360 and 360 degrees.'));
+  const angleText=hasAngle?` --angle ${quote(number(angleDeg))}`:'';
   const [key]=given,text=values.get(key)!;
   if(key==='--sketch'){
-   if(values.has('--at'))throw new Error(t('A sketch keeps its own place; --at is for --rect and --circle.'));
+   if(values.has('--at')||hasAngle)throw new Error(t('A sketch keeps its own place; --at and --angle are for --rect, --slot and --polygon.'));
    const sketch=sketchOf(text);if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
    return typeof sketch.plane==='object'&&'face' in sketch.plane?{shape:{sketch:sketch.id},text:` --sketch ${quote(sketch.id)}`,onFace:sketch.plane.face}:{shape:{profile:{...structuredClone(sketch.profile),id:newId()}},text:` --sketch ${quote(sketch.id)}`};
   }
-  if(key==='--circle'){const diameter=scalar(text),d=featureValue(diameter,doc);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));return {shape:{profile:{kind:'circle',id:newId(),radius:typeof diameter==='number'?diameter/2:`(${diameter})/2`,segments:64,...(at[0]||at[1]?{center:at}:{})}},text:` --circle ${quote(written(diameter))}${atText}`};}
+  if(key==='--circle'){
+   if(hasAngle)throw new Error(t('A circle is rotationally symmetric; omit --angle.'));
+   const diameter=scalar(text),d=featureValue(diameter,doc);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));return {shape:{profile:{kind:'circle',id:newId(),radius:typeof diameter==='number'?diameter/2:`(${diameter})/2`,segments:64,...(at[0]||at[1]?{center:at}:{})}},text:` --circle ${quote(written(diameter))}${atText}`};
+  }
   if(key==='--rect'){
    const parts=text.trim().split(/\s+[x×]\s+|(?<=[\d)])[x×](?=[\d(.])/i);if(parts.length!==2)throw new Error(t('Give a rectangle as <width>x<height>.'));
    const [w,h]=parts.map(p=>featureValue(scalar(p),doc));if(!(w>=.01&&h>=.01))throw new Error(t('A rectangle needs sides of at least 0.01 mm.'));
-   const profile:SketchProfile=at[0]||at[1]?{kind:'outline',id:newId(),points:[[at[0]-w/2,at[1]-h/2],[at[0]+w/2,at[1]-h/2],[at[0]+w/2,at[1]+h/2],[at[0]-w/2,at[1]+h/2]]}:{kind:'rectangle',id:newId(),width:w,depth:h};
-   return {shape:{profile},text:` --rect ${quote(`${number(w)}x${number(h)}`)}${atText}`};
+   const profile:SketchProfile=at[0]||at[1]||angleDeg?{kind:'outline',id:newId(),points:[[-w/2,-h/2],[w/2,-h/2],[w/2,h/2],[-w/2,h/2]].map(([x,y])=>place2d(x,y,at,angleDeg))}:{kind:'rectangle',id:newId(),width:w,depth:h};
+   return {shape:{profile},text:` --rect ${quote(`${number(w)}x${number(h)}`)}${atText}${angleText}`};
+  }
+  if(key==='--slot'){
+   const parts=text.trim().split(/\s+[x×]\s+|(?<=[\d)])[x×](?=[\d(.])/i);if(parts.length!==2)throw new Error(t('Give a slot as <length>x<width>.'));
+   const [length,width]=parts.map(p=>featureValue(scalar(p),doc));
+   if(!(width>=.02&&length>=width))throw new Error(t('A slot needs width at least 0.02 mm and length at least its width.'));
+   const r=width/2,half=(length-width)/2;
+   const profile:SketchProfile=half<1e-6
+    ?{kind:'circle',id:newId(),radius:r,segments:64,...(at[0]||at[1]?{center:at}:{})}
+    :{kind:'outline',id:newId(),points:[[-half,-r],[half,-r],[half,r],[-half,r]].map(([x,y])=>place2d(x,y,at,angleDeg)),bulges:[0,1,0,1]};
+   return {shape:{profile},text:` --slot ${quote(`${number(length)}x${number(width)}`)}${atText}${angleText}`};
+  }
+  if(key==='--polygon'){
+   const parts=text.trim().split(/\s+[x×]\s+|(?<=[\d)])[x×](?=[\d(.])/i);if(parts.length!==2)throw new Error(t('Give a regular polygon as <sides>x<across-flats>.'));
+   const sides=featureValue(scalar(parts[0]),doc),flat=featureValue(scalar(parts[1]),doc);
+   if(!Number.isInteger(sides)||sides<3||sides>64)throw new Error(t('A polygon has from 3 to 64 sides.'));
+   if(!(flat>=.02))throw new Error(t('A polygon needs an across-flats size of at least 0.02 mm.'));
+   const rIn=flat/2,R=rIn/Math.cos(Math.PI/sides),start=-Math.PI/2+Math.PI/sides;
+   const points=Array.from({length:sides},(_,i)=>{const a=start+i*2*Math.PI/sides;return place2d(R*Math.cos(a),R*Math.sin(a),at,angleDeg);});
+   return {shape:{profile:{kind:'outline',id:newId(),points}},text:` --polygon ${quote(`${sides}x${number(flat)}`)}${atText}${angleText}`};
   }
   const points=text.trim().split(/\s+|;/).filter(Boolean).map(pair);
   if(points.length<3)throw new Error(t('An outline needs at least three points.'));
-  if(values.has('--at'))throw new Error(t('An outline gives its points on the face; --at is for --rect and --circle.'));
+  if(values.has('--at')||hasAngle)throw new Error(t('An outline gives its points on the face; --at and --angle are for --rect, --slot and --polygon.'));
   return {shape:{profile:{kind:'outline',id:newId(),points}},text:` --outline ${quote(points.map(p=>p.map(number).join(',')).join(' '))}`};
  };
  const checked=(settings:ExactFeatureSettings)=>{evaluateExactFeature({...settings,sketchId:settings.sketchId??'pending',kind:'exact-feature',featureVersion:1,source:'',id:'face-sketch'} as ExactFeature&{id:string},doc);return settings;};
@@ -118,7 +149,7 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
    if(isUpTo&&!rest[1])throw new Error(usage());
    const upToWord=isUpTo?checkFaceWord(rest[1].value):undefined;
    const others=split?rest:isUpTo?rest.slice(2):rest.slice(1);
-   const {words,values,flags}=readOptions(others,['--face','--rect','--circle','--outline','--sketch','--at','--on',...(isUpTo?['--offset']:[])],split?[]:['--straight']),{on,onText}=spot(values),straight=flags.has('--straight');
+   const {words,values,flags}=readOptions(others,['--face','--rect','--circle','--slot','--polygon','--outline','--sketch','--at','--angle','--on',...(isUpTo?['--offset']:[])],split?[]:['--straight']),{on,onText}=spot(values),straight=flags.has('--straight');
    const made=shape(values),face=values.has('--face')?checkFaceWord(values.get('--face')!):made.onFace;
    if(!face)throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
    if(made.onFace&&face!==made.onFace)throw new Error(t`That sketch lies on ${describeFaceName(doc,made.onFace)}; leave out --face or give that face.`);
@@ -133,7 +164,7 @@ export function parseFaceSketchCommand(session:CadSession,tail:string):FaceSketc
    return {kind:'feature',body:target,face,...(upToWord?{upTo:upToWord}:{}),...(on?{on}:{}),shape:made.shape,settings,invocation:`face-sketch ${action} ${split?'':isUpTo?`up-to ${quote(upToWord!)} `:`${through?'through':quote(written(size))} `}${quote(target)} --face ${quote(face)}${offsetText}${onText}${straight?' --straight':''}${made.text}`};
   }
   case 'sketch':{
-   const {words,values}=readOptions(rest,['--face','--rect','--circle','--outline','--sketch','--at','--name','--on'],[]),{on,onText}=spot(values);
+   const {words,values}=readOptions(rest,['--face','--rect','--circle','--slot','--polygon','--outline','--sketch','--at','--angle','--name','--on'],[]),{on,onText}=spot(values);
    const made=shape(values);if(made.onFace)throw new Error(t('That sketch already lies on a face.'));
    if(!values.has('--face'))throw new Error(t('Choose the face with --face (a face name, or top, bottom, front, back, left, right).'));
    const face=checkFaceWord(values.get('--face')!),target=body(words,face),name=values.get('--name')?.trim().slice(0,160);

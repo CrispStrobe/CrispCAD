@@ -4,6 +4,7 @@ import type {DrawingDetail,DrawingScale,SketchPoint} from '@brickwright/cad-core
 import type {DrawingEllipse} from './drawing-conic.js';
 import {ellipsePoint} from './drawing-conic.js';
 import type {Box} from './drawing-auto-dimensions.js';
+import type {ViewHoleCenters} from './drawing-hole-centers.js';
 import type {DrawingDetailView,DrawingLayout} from './drawing-page.js';
 import type {ExactViewLines} from './exact-drawing-projection.js';
 
@@ -82,6 +83,13 @@ function clipEllipse(ellipse:Omit<DrawingEllipse,'hidden'>,crop:Crop):Interval[]
    else out.push([start,stop]);
   }
  }
+ // Merge a single arc that wraps across the closed curve's parameter seam (0 / 2π).
+ if(out.length>1&&ellipse.sweep>=turn-angleTolerance
+  &&Math.abs(out[0][0]-ellipse.start)<=angleTolerance
+  &&Math.abs(out.at(-1)![1]-(ellipse.start+turn))<=angleTolerance){
+  out[out.length-1][1]+=out[0][1]-out[0][0];
+  out.shift();
+ }
  return out;
 }
 
@@ -94,7 +102,7 @@ function scaleRatio(scale:DrawingScale,magnification:number){
 
 /** Crop the parent's exact projection and draw the original primitives at the detail's paper scale. */
 export function addDrawingDetail(page:DrawingLayout,detail:DrawingDetail,view:DrawingDetailView,lines:ExactViewLines,
- segments:Float64Array,hidden:boolean,left:number,bottom:number,scale:DrawingScale):Box[]{
+ segments:Float64Array,hidden:boolean,left:number,bottom:number,scale:DrawingScale,centers?:ViewHoleCenters):Box[]{
  const center=sub(detail.center,view.origin),factor=page.factor;
  const magnified=factor*detail.magnification,small=detail.radius*factor,large=detail.radius*magnified;
  if(center[0]<-1e-8||center[1]<-1e-8||center[0]*factor>view.width+1e-8||center[1]*factor>view.height+1e-8)
@@ -127,6 +135,25 @@ export function addDrawingDetail(page:DrawingLayout,detail:DrawingDetail,view:Dr
  }
  if(before===page.paths.length+page.circles.length+(page.ellipses?.length??0))
   throw new Error(t('The detail circle contains no drawing edges. Move its center or use a larger radius.'));
+ if(centers){
+  // Clip hole center marks and bolt-circle pitch arcs analytically into the magnified detail view.
+  for(const mark of centers.marks){
+   const arm=mark.radius+2/magnified,ux=Math.cos(mark.angle)*arm,uy=Math.sin(mark.angle)*arm;
+   const [mx,my]=mark.center;
+   for(const [a,b] of [[[mx-ux,my-uy],[mx+ux,my+uy]],[[mx+uy,my-ux],[mx-uy,my+ux]]] as [SketchPoint,SketchPoint][]){
+    const clipped=clipSegment(a,b,crop);
+    if(clipped)page.paths.push({stroke:'center',points:clipped.map(paper)});
+   }
+  }
+  for(const ring of centers.rings){
+   const ellipse:DrawingEllipse={center:ring.center,major:[ring.radius,0],ratio:1,start:0,sweep:turn};
+   for(const [a,b] of clipEllipse(ellipse,crop)){
+    const sweep=b-a;
+    page.circles.push({center:paper(ring.center),radius:ring.radius*magnified,
+     ...(sweep>=turn-angleTolerance?{}:{arc:{start:a,sweep}}),centerline:true});
+   }
+  }
+ }
  page.circles.push({center:source,radius:small,centerline:true},{center:destination,radius:large});
  const shoulder=small/Math.SQRT2;
  page.texts.push({x:source[0]+shoulder+1,y:source[1]+shoulder+1,text:'A',size:3.5});

@@ -27,17 +27,22 @@ it('draws one exact-radius centerline through a complete regular ring of counter
  expect(layout.circles).toEqual([{center:[52,65],radius:20,centerline:true}]);
 });
 
-it('recognizes a rotated five-hole ring within geometric tolerance',()=>{
+it('recognizes a rotated five-hole ring within geometric tolerance and aligns marks radially',()=>{
  const layout=page();
  const holes=Array.from({length:5},(_,i)=>{
   const angle=.187+i*2*Math.PI/5;
   return hole([60+12*Math.cos(angle)+i*1e-8,20+12*Math.sin(angle)],2+i*1e-8);
  });
- addDrawingHoleCenters(layout,holes,2,3,.5);
+ const centers=addDrawingHoleCenters(layout,holes,2,3,.5);
  expect(layout.circles).toHaveLength(1);
  expect(layout.circles[0].center[0]).toBeCloseTo(32,7);
  expect(layout.circles[0].center[1]).toBeCloseTo(13,7);
  expect(layout.circles[0].radius).toBeCloseTo(6,7);
+ expect(centers.marks).toHaveLength(5);
+ for(let i=0;i<5;i++){
+  const expected=Math.atan2(holes[i].center[1]-20,holes[i].center[0]-60);
+  expect(centers.marks[i].angle).toBeCloseTo(expected,6);
+ }
 });
 
 it('requires a whole evenly spaced same-size group of visible holes on one body',()=>{

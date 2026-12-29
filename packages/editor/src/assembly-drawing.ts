@@ -246,17 +246,19 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
  const added=exact?addExactAssemblyLines(page,sheet,exact,placements,factor,{x:rightX,y:topY,free:!cut&&!sheet.detail}):undefined,arcs=added?.arcs;
  const detailBoxes:PaperBox[]=[];
  if(exact){
+  const viewCenters=placements.map(([,left,bottom],index)=>
+   sheet.centerMarks?addDrawingHoleCenters(page,exact.holes[index],left,bottom,factor):undefined,
+  );
   const detailViews=placements.map(([view,left,bottom],index)=>{
    const {horizontal,vertical}=drawingViews[index],{origin}=projection;
    const lowerLeft:SketchPoint=[origin[horizontal],origin[vertical]];
-   if(sheet.centerMarks)addDrawingHoleCenters(page,exact.holes[index],left,bottom,factor);
    return {left,bottom,width:view.width*factor,height:view.height*factor,origin:lowerLeft};
   });
   page.detailViews=detailViews;
   if(sheet.detail){
    const index=sheet.detail.view;
    detailBoxes.push(...addDrawingDetail(page,sheet.detail,detailViews[index],exact.lines[index],projection.views[index].segments,
-    sheet.hiddenLines,rightX,topY,sheet.scale));
+    sheet.hiddenLines,rightX,topY,sheet.scale,viewCenters[index]));
   }
  }
  if(cut){

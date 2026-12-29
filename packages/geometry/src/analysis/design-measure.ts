@@ -53,7 +53,10 @@ export function measureDesign(bodies:readonly BodyMesh[],request:DesignMeasureRe
  const measured=solids.map(b=>({id:b.id,name:b.name,volumeMm3:b.volume,areaMm2:area(b),boundsMm:{min:[...b.bounds.min],max:[...b.bounds.max]}}));
  let clash:DesignMeasurement['interference'];
  if(request.interference){
-  const found=interference(bodies,{...(request.interference.clearanceMm!==undefined?{clearanceMm:request.interference.clearanceMm}:{})});
+  const found=interference(bodies,{
+   ...(request.interference.clearanceMm!==undefined?{clearanceMm:request.interference.clearanceMm}:{}),
+   ...(request.interference.minVolumeMm3!==undefined?{minVolumeMm3:request.interference.minVolumeMm3}:{}),
+  });
   clash={interfering:found.interfering.map(({a,b,volumeMm3})=>({a,b,volumeMm3})),closerThanClearance:found.closerThanClearance.map(({a,b,gapMm})=>({a,b,gapMm}))};
  }
  // Requirements: the gap between named pairs, on the same solids (a hole cutter or reference counts as itself).

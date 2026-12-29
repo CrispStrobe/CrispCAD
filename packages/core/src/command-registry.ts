@@ -173,7 +173,7 @@ const drafting:readonly Draft[]=[
  {name:'sheetmetal',aliases:[],description:'Sheet metal: make a plate, add flanges, bends and cut-outs, change them, and unfold the part with its bend table and DXF for cutting',usage:'sheetmetal plate <width>x<depth>x<thickness>|<thickness> --sketch "name"|"body" [--radius <mm>] [--k <0…1>|din6935] | sheetmetal flange <length> ["body"] [--angle <deg>] [--position inward|edge] [--radius <mm>] [--k <k>] edges <number|reference> ... | sheetmetal bend <angle> ["body"] --line X1,Y1,X2,Y2 [--on <face>] [--moves left|right] [--radius <mm>] [--k <k>] | sheetmetal cut ["body"] --circle <d>|--rect <w>x<h>|--sketch "name" [--at X,Y] [--turn <deg>] [--on <face>] | sheetmetal edit <feature> --length|--angle|--position|--radius|--k|--thickness|--line|--moves|--at|--size|--height|--turn <value> ... | sheetmetal list ["body"] | sheetmetal flat ["body"] [--dxf [--bend-lines]] [--k <k>]',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['plate','flange','bend','cut','edit','list','flat']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'dome',aliases:[],description:'Raise flat faces to a dome, or hollow them with a negative height: a round face as part of a ball, a face between straight sides as one smooth hill',usage:'dome <height> ["name"|id] --face <face> [--face <face> ...]',category:'feature',editsModel:true,arguments:[arg('height','number',{min:-10000,max:10000}),arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{values:['--face']})],headless:true,kernel:'exact'},
  {name:'split-face',aliases:[],description:'Split faces in two along a plane parallel to a flat face, without changing the body; each piece can then be pulled, coloured or raised on its own. Along a sketch: face-sketch split',usage:'split-face ["name"|id] --face <face> [--face <face> ...] --by <face> [--distance <mm>]',category:'feature',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('face','keyword',{values:['--face']}),arg('by','keyword',{values:['--by']}),arg('distance','keyword',{optional:true,values:['--distance']})],headless:true,kernel:'exact'},
- {name:'face-sketch',aliases:['onface'],description:'Sketch on a face of a body: extrude the sketch outward from the face, or cut it into the body to a depth or through, or split the face along it; on a curved face the sketch is rolled on or pushed straight on (emboss, engrave); it follows the face when the body changes',usage:'face-sketch extrude <distance>|up-to <face> | cut <depth>|through|up-to <face> | split | sketch ["body"|id] --face <name|top|bottom|front|back|left|right> --rect <width>x<height>|--circle <diameter>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--offset <mm>] [--on X,Y,Z on a curved face [--straight]]; face-sketch edit <feature> [--distance|--depth <mm>|--through|--up-to <face> [--offset <mm>]] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z]',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['extrude','cut','split','sketch','edit','frame']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
+ {name:'face-sketch',aliases:['onface'],description:'Sketch on a face of a body: extrude the sketch outward from the face, or cut it into the body to a depth or through, or split the face along it; on a curved face the sketch is rolled on or pushed straight on (emboss, engrave); it follows the face when the body changes',usage:'face-sketch extrude <distance>|up-to <face> | cut <depth>|through|up-to <face> | split | sketch ["body"|id] --face <name|top|bottom|front|back|left|right> --rect <width>x<height>|--circle <diameter>|--slot <length>x<width>|--polygon <sides>x<across-flats>|--outline "X,Y X,Y …"|--sketch "name"|id [--at X,Y] [--angle <deg>] [--offset <mm>] [--on X,Y,Z on a curved face [--straight]]; face-sketch edit <feature> [--distance|--depth <mm>|--through|--up-to <face> [--offset <mm>]] [--straight|--rolled] [--face <face> [--on X,Y,Z]]; face-sketch frame ["body"|id] --face <face> [--on X,Y,Z]',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['extrude','cut','split','sketch','edit','frame']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'surface',aliases:[],description:'Surfaces: make a sheet through points, between or along curves or edges, filling a loop, a four-curve Coons patch, or a curve network; thicken, extend, fillet, trim, join sheets into a closed body, close flat openings, or cut a solid with a sheet',usage:'surface grid "x,y,z …; …" | surface cloud "x,y,z …" [--controls <n>] [--smoothing <0…1>] [--tolerance <mm>] | surface between --line|--spline|--arc "x,y,z …" ×2 | surface between "body" edges <a> <b> | surface along <curve>|"body" edges <n> … --direction X,Y,Z --distance <mm> | surface fill <curve> …|"body" edges <n> … | surface coons <curve> ×4|"body" edges <e1> <e2> <e3> <e4> | surface network --u-line|--u-spline|--u-arc "…" ×2+ --v-line|--v-spline|--v-arc "…" ×2+ | surface thicken <mm> ["sheet"] [--both] | surface extend <mm> ["sheet"] [--side all|u0|u1|v0|v1] | surface join "sheet" "sheet" … [--close] [--gap <mm>] | surface close ["sheet"] | surface cut ["body"] --with "sheet" [--keep above|below|both] | surface edit <name> --thickness|--radius|--both|--gap|--keep|--side|--distance|--direction|--tolerance <value> | surface list',category:'feature',editsModel:true,arguments:[arg('action','keyword',{values:['grid','cloud','between','along','fill','coons','network','thicken','extend','join','close','cut','fillet','trim','edit','list']}),arg('options','keyword',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'recompute',aliases:[],description:'Recompute out-of-date exact fillets, chamfers, shells and drafts with the B-rep kernel',usage:'recompute exact [all|"name"|id ...]',category:'feature',editsModel:true,arguments:[arg('mode','keyword',{values:['exact']}),arg('targets','bodies',{optional:true,repeated:true})],headless:true,kernel:'exact'},
  {name:'remove-feature',aliases:[],description:'Remove an exact fillet, chamfer, shell or draft; the body under it takes its place',usage:'remove-feature ["name"|id]',category:'feature',editsModel:true,arguments:[arg('feature','keyword',{optional:true})],headless:true,kernel:'exact'},
@@ -222,6 +222,7 @@ const drafting:readonly Draft[]=[
  {name:'material',aliases:[],description:'Apply a material preset (density, friction, restitution) to bodies',usage:'material [all|"name"|id ...] <plastic|wood|steel|rubber|ice|foam>',category:'edit',editsModel:true,arguments:[arg('targets','bodies',{optional:true,repeated:true}),arg('material','keyword',{values:['plastic','wood','steel','rubber','ice','foam']})],headless:true},
  {name:'param',aliases:['parameter'],description:'List, set or delete a named parameter',usage:'param [<name> <expression> [mm|deg|scalar] | delete <name> | drive <body> <property> <expression> | release <body> <property>]',category:'edit',editsModel:true,arguments:[arg('name','keyword',{optional:true}),arg('expression','keyword',{optional:true}),arg('unit','keyword',{optional:true,values:['mm','deg','scalar']})],headless:true},
  {name:'section',aliases:['cross-section'],description:'Section probe: area, perimeter and loops of the bodies cut at a plane, and a stack scan for the thinnest section; read-only',usage:'section <x|y|z|-x|-y|-z|X,Y,Z> [at <mm>] [scan [<planes>]] [all|"name"|id ...]',category:'analysis',editsModel:false,arguments:[arg('normal','keyword'),arg('targets','bodies',{optional:true,repeated:true})],headless:true},
+ {name:'clash',aliases:['overlaps'],description:'Check static interference and clearance gaps between solid bodies; read-only',usage:'clash [clearance <mm>] [min-volume <mm3>]',category:'analysis',editsModel:false,arguments:[arg('option','keyword',{optional:true,values:['clearance','min-volume']}),arg('value','number',{optional:true,min:0})],headless:true},
  {name:'sweep',aliases:['variants'],description:'Parameter sweep: build the model over values of one or two parameters and report volume, area, box, mass and optional checks per value, without changing it; sweep apply commits values as one Undo step',usage:'sweep [<parameter> <values> [by <parameter> <values>] [interference [<clearance mm>]] [printability] | apply <parameter> <value> [by <parameter> <value>]]',category:'analysis',editsModel:true,arguments:[arg('parameter','keyword',{optional:true}),arg('values','keyword',{optional:true})],headless:true},
  {name:'diff',aliases:['compare'],description:'Revision diff: added, removed and changed nodes, parameters, program sources and the volume and box of each body between an earlier state and the current model; read-only',usage:'diff [undo <n> | revision <serial>] [--no-geometry]',category:'analysis',editsModel:false,arguments:[arg('reference','keyword',{optional:true,values:['undo','revision']}),arg('n','number',{optional:true})],headless:true},
  {name:'journal',aliases:[],description:'Summarize or export the command journal',usage:'journal [export [cadscript|replay]]',category:'terminal',editsModel:false,arguments:[arg('action','keyword',{optional:true,values:['export']}),arg('format','keyword',{optional:true,values:['cadscript','replay']})],headless:true},
@@ -800,6 +801,45 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
    const report=await options.section.probe(session.state.document,parsed.request,options.signal);
    return {command:spec.name,invocation:parsed.invocation,output:formatSectionProbeReport(report),edited:false};
   }
+  if(spec.name==='clash'){
+   const tokens=commandTokens(tail);
+   let clearanceMm:number|undefined,minVolumeMm3:number|undefined;
+   const parts:string[]=[];
+   for(let i=0;i<tokens.length;i+=2){
+    const key=tokens[i].value.toLowerCase(),val=tokens[i+1];
+    if(!val)throw new Error(t('Usage: clash [clearance <mm>] [min-volume <mm3>].'));
+    const num=commandNumber(val.value);
+    if(key==='clearance'||key==='--clearance'){
+     if(!(num>=0&&num<=1000))throw new Error(t('Clearance must be between 0 and 1000 mm.'));
+     clearanceMm=num;parts.push('clearance',String(+num.toFixed(6)));
+    }else if(key==='min-volume'||key==='--min-volume'){
+     if(!(num>=0&&num<=1e9))throw new Error(t('Minimum overlap volume must be non-negative.'));
+     minVolumeMm3=num;parts.push('min-volume',String(+num.toFixed(6)));
+    }else throw new Error(t('Usage: clash [clearance <mm>] [min-volume <mm3>].'));
+   }
+   if(!options.measure)throw new Error(t('The interference check is not available in this host.'));
+   const doc=session.state.document;
+   const measured=await options.measure.measure(doc,{interference:{...(clearanceMm!==undefined?{clearanceMm}:{}),...(minVolumeMm3!==undefined?{minVolumeMm3}:{})}},options.signal);
+   const report=measured.interference??{interfering:[],closerThanClearance:[]};
+   const nameOf=(id:string)=>doc.nodes[id]?.name??id;
+   const fmt=(v:number)=>String(Number(v.toFixed(3))+0);
+   const lines:string[]=[];
+   if(!report.interfering.length&&!report.closerThanClearance.length){
+    lines.push(clearanceMm!==undefined
+     ?t`No interference or clearance violations (< ${fmt(clearanceMm)} mm) across ${measured.bodies.length} solid bodies.`
+     :t`No interference found across ${measured.bodies.length} solid bodies.`);
+   }else{
+    if(report.interfering.length){
+     lines.push(t`Interfering pairs (${report.interfering.length}):`);
+     for(const pair of report.interfering)lines.push(t`  ${nameOf(pair.a)} ↔ ${nameOf(pair.b)}: ${fmt(pair.volumeMm3)} mm³ overlap`);
+    }
+    if(report.closerThanClearance.length){
+     lines.push(t`Clearance violations (${report.closerThanClearance.length}):`);
+     for(const pair of report.closerThanClearance)lines.push(t`  ${nameOf(pair.a)} ↔ ${nameOf(pair.b)}: ${fmt(pair.gapMm)} mm gap`);
+    }
+   }
+   return {command:spec.name,invocation:['clash',...parts].join(' '),output:lines.join('\n'),edited:false};
+  }
   if(spec.name==='require'){
    const command=parseRequireCommand(session,tail),before=session.state.revision;
    const hosts={...(options.measure?{measure:options.measure}:{}),...(options.exact?{exact:options.exact}:{})};
@@ -850,7 +890,7 @@ export function createCommandRunner(session:CadSession,options:CommandRunnerOpti
   if(spec.name==='repair')throw new Error(t('repair works beside the mesh kernel; run it with runAsync.'));
   if(spec.name==='lay-flat'||spec.name==='fit-bed'||spec.name==='arrange'||spec.name==='estimate'||spec.name==='joint')throw new Error(t`${spec.name} needs evaluated geometry; run it with runAsync.`);
   if(spec.name==='section')throw new Error(t('section cuts the evaluated bodies; run it in a host that provides it.'));
-  if(spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
+  if(spec.name==='clash'||spec.name==='sweep'||spec.name==='diff')throw new Error(t`${spec.name} reads the model asynchronously; run it with runAsync.`);
   if(spec.name==='printer'){const command=parsePrinterCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.run(session)):command.run(session),edited:command.edits};}
   if(spec.name==='require'){const command=parseRequireCommand(session,tail);return {command:spec.name,invocation:command.invocation,output:command.edits&&options.journal?options.journal.withInvocation(command.invocation,()=>command.runNow(session)):command.runNow(session),edited:command.edits};}
   if(spec.name==='blends'||spec.name==='evidence'||spec.name==='faces')throw new Error(t`${spec.name} uses the exact kernel; run it in a host that loads it.`);

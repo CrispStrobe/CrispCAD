@@ -49,7 +49,7 @@ export const SWEEP_APPLY_LABEL='Apply parameter sweep value';
 // Measurement of an evaluated model (the sweep's cases, and the revision diff's geometry).
 export interface DesignMeasureRequest {
  /** Overlapping solid pairs (and pairs closer than the clearance, when given). */
- readonly interference?:{readonly clearanceMm?:number};
+ readonly interference?:{readonly clearanceMm?:number;readonly minVolumeMm3?:number};
  /** The printability check's issues (watertightness, thin walls, overhangs) at its default settings. */
  readonly printability?:boolean;
  /** The smallest gap between pairs of bodies, searched up to `searchMm` (requirements: clearance). */

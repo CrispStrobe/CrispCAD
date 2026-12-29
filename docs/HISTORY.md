@@ -11,6 +11,40 @@ Newest first.
 
 ## 2026-12-29
 
+### v110–v120 regression sweep, detail-view centerlines, and P53 face-sketch / clash CLI
+
+- **v110–v120 regression sweep & menu fix:** Ran all 48 Vitest suites added or
+  modified since release 0.2.0 (`560901b8..01bcb89`, 429 tests) on document
+  version 120; 47/48 passed immediately and `tests/editor-menu.test.ts` caught
+  a stale `apps/macos/EditorMenu.generated.swift` (missing `offset-pull`,
+  `toggle-guides`, and `clear-guides`) and a missing `offset-pull` entry in the
+  expected exact-menu list. Regenerated `EditorMenu.generated.swift` via
+  `node scripts/generate-mac-menus.mjs` and updated `tests/editor-menu.test.ts`
+  (9/9 passed; 48/48 suites green).
+- **Detail-view clipped centerlines & seam merge (`drawing-detail.ts`,
+  `drawing-hole-centers.ts`):** Aligned angled bolt-circle hole center marks
+  radially toward the pitch-circle center (preserving axis-aligned cardinal
+  marks), clipped hole center marks and bolt-circle pitch arcs analytically into
+  magnified `Detail A` views across PDF, SVG, DXF, and DWG, and fixed a
+  parameter-seam split in `clipEllipse` where full circles/ellipses straddling
+  the `0 / 2π` seam previously broke into two separate arcs.
+- **P53 face-sketch shapes & headless `clash` command (no schema bump):**
+  Added `--slot <length>x<width>` (exact semicircular-arc bulges `[0, 1, 0, 1]`),
+  `--polygon <sides>x<across-flats>` (regular N-gon / hex nut traps), and
+  `--angle <deg>` rotation to `face-sketch` (`packages/core/src/face-sketch-commands.ts`),
+  plus a read-only headless `clash` (alias `overlaps`) interference and
+  clearance command (`clash [clearance <mm>] [min-volume <mm3>]`) wired into
+  `DesignMeasureHost` (`packages/core/src/command-registry.ts`,
+  `packages/geometry/src/analysis/design-measure.ts`).
+
+Verified locally: full build (`npm run build`), German translations
+(`npm run check:i18n`: 8,850 messages, 9,979 references), 44/44 Vitest across 8
+suites (`tests/face-sketch-shapes-and-clash.test.ts`, `tests/face-sketch.test.ts`,
+`tests/editor-menu.test.ts`, `tests/command-palette.test.ts`,
+`tests/drawing-detail.test.ts`, `tests/drawing-hole-centers.test.ts`,
+`tests/drawing-dwg.test.ts`, `tests/drawing-sheet-commands.test.ts`), and 2/2
+Playwright E2E (`tests/browser/drawing-detail.spec.ts` on `chromium` and `ipad`).
+
 ### Circular drawing detail views and hole center marks (v120, P52)
 
 Exact assembly sheets save a circular crop in a top, front or right view.

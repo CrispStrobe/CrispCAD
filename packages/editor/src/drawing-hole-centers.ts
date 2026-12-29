@@ -10,7 +10,9 @@ const distance=(a:SketchPoint,b:SketchPoint)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
 const sameCenter=(a:SketchPoint,b:SketchPoint)=>distance(a,b)<=centerTolerance;
 const sameRadius=(a:number,b:number)=>Math.abs(a-b)<=1e-7*Math.max(1,a,b);
 
-type HoleCenter=Pick<ViewHole,'center'|'radius'>;
+export type HoleCenter=Pick<ViewHole,'center'|'radius'>;
+export type ViewCenterMark=HoleCenter&{angle:number};
+export type ViewHoleCenters={marks:ViewCenterMark[];rings:HoleCenter[]};
 
 /** A complete regular ring has its centre at the mean of its points. Use every point in the
  * same-size group to check that assumption and require at least four distinct hole centres. */
@@ -30,8 +32,8 @@ function boltCircle(holes:readonly HoleCenter[]):HoleCenter|undefined{
 }
 
 /** Add paper-space center marks and exact bolt-circle centerlines from end-on visible holes. */
-export function addDrawingHoleCenters(page:DrawingLayout,holes:readonly ViewHole[],left:number,bottom:number,factor:number){
- const marks:HoleCenter[]=[];
+export function addDrawingHoleCenters(page:DrawingLayout,holes:readonly ViewHole[],left:number,bottom:number,factor:number):ViewHoleCenters{
+ const marks:ViewCenterMark[]=[];
  const bodies=new Map<number,HoleCenter[]>();
  const paper=([x,y]:SketchPoint):SketchPoint=>[left+x*factor,bottom+y*factor];
  const addCenter=(centers:HoleCenter[],hole:HoleCenter)=>{
@@ -41,14 +43,12 @@ export function addDrawingHoleCenters(page:DrawingLayout,holes:readonly ViewHole
  };
  for(const hole of holes){
   if(!hole.visible)continue;
-  addCenter(marks,hole);
+  const existing=marks.find(({center})=>sameCenter(center,hole.center));
+  if(existing)existing.radius=Math.max(existing.radius,hole.radius);
+  else marks.push({center:hole.center,radius:hole.radius,angle:0});
   const centers=bodies.get(hole.body)??[];
   addCenter(centers,hole);
   bodies.set(hole.body,centers);
- }
- for(const {center,radius} of marks){
-  const [x,y]=paper(center),arm=radius*factor+2;
-  page.paths.push({stroke:'center',points:[[x-arm,y],[x+arm,y]]},{stroke:'center',points:[[x,y-arm],[x,y+arm]]});
  }
  const rings:HoleCenter[]=[];
  for(const centers of bodies.values()){
@@ -61,8 +61,29 @@ export function addDrawingHoleCenters(page:DrawingLayout,holes:readonly ViewHole
   }
   for(const group of groups){
    const ring=boltCircle(group);
-   if(ring&&!rings.some(other=>sameCenter(ring.center,other.center)&&sameRadius(ring.radius,other.radius)))rings.push(ring);
+   if(ring){
+    if(!rings.some(other=>sameCenter(ring.center,other.center)&&sameRadius(ring.radius,other.radius)))rings.push(ring);
+    // Align each bolt-circle hole's center mark radially toward the pitch-circle center (ISO 128).
+    for(const member of group){
+     const mark=marks.find(item=>sameCenter(item.center,member.center));
+     if(mark){
+      const raw=Math.atan2(member.center[1]-ring.center[1],member.center[0]-ring.center[0]);
+      // Snap exact cardinal directions to 0 so axis-aligned 4-hole squares stay horizontal/vertical.
+      const cardinals=Math.round(raw/(Math.PI/2))*(Math.PI/2);
+      mark.angle=Math.abs(raw-cardinals)<=angleTolerance?0:raw;
+     }
+    }
+   }
   }
  }
+ for(const {center,radius,angle} of marks){
+  const [x,y]=paper(center),arm=radius*factor+2;
+  const ux=Math.cos(angle)*arm,uy=Math.sin(angle)*arm;
+  page.paths.push(
+   {stroke:'center',points:[[x-ux,y-uy],[x+ux,y+uy]]},
+   {stroke:'center',points:[[x+uy,y-ux],[x-uy,y+ux]]},
+  );
+ }
  for(const {center,radius} of rings)page.circles.push({center:paper(center),radius:radius*factor,centerline:true});
+ return {marks,rings};
 }
