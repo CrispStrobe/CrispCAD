@@ -25,7 +25,7 @@ import type {ScriptNames} from './face-names.js';
 import {displayTessellation as displayTessellationOf,meshVolume} from './display-mesh.js';
 import {checkExactFeatureCost} from './feature-cost.js';
 import {createBrepCache} from './step-import.js';
-import {applySheetMetal,keepSheetPart,moveSheetPart} from './sheet-metal.js';
+import {applySheetMetal,keepSheetPart,moveSheetPart,putOn} from './sheet-metal.js';
 import {applyFaceSketch} from './face-sketch.js';
 import {applyFaceBoundaryPull} from './face-boundary-pull.js';
 import {chamferEdges,filletEdges} from './edge-bevel.js';
@@ -371,17 +371,34 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     break;
    }
    case 'revolution':{
-    const {plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
-    let profile=sketchProfile(k,doc.sketches![node.sketchId],doc);
-    if(axisOffset)profile=k.profile.translate(profile,[-axisOffset,0]);
+    const sketch=doc.sketches![node.sketchId];
+    const liveFrame=sketch&&isFacePlane(sketch.plane)?liveFacePathFrame(k,doc,id,sketch,body=>lowerNode(k,doc,body,bodyId,cache,limits,true,breps,notes,checks)):undefined;
+    const {plane,datumTransform,angle,axisOffset,axis2d,revolveFrame}=evaluateRevolution(node,doc,liveFrame);
+    let profile=sketchProfile(k,sketch,doc);
+    if(axis2d){
+     if(axis2d.origin[0]||axis2d.origin[1])profile=k.profile.translate(profile,[-axis2d.origin[0],-axis2d.origin[1]]);
+     if(Math.abs(axis2d.angleDeg)>1e-9)profile=k.profile.rotate(profile,axis2d.angleDeg);
+    }else if(axisOffset){
+     profile=k.profile.translate(profile,[-axisOffset,0]);
+    }
     solid=revolveProfile(k,profile,angle);
-    if(named)solid=nameRevolved(k,solid,shiftedSource(sketchSource(doc.sketches![node.sketchId],v=>featureValue(v,doc)),-axisOffset),k.profile.bounds(profile).max[0]<=0);
-    if(plane==='XY')solid=rotateXYZ(k,solid,[-90,0,0]);
-    else if(plane==='YZ')solid=rotateXYZ(k,solid,[0,0,90]);
-    if(axisOffset)solid=k.translate(solid,plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]);
-    if(datumTransform){
-     if(datumTransform.rotation.some(v=>v!==0))solid=rotateXYZ(k,solid,datumTransform.rotation);
-     if(datumTransform.position.some(v=>v!==0))solid=k.translate(solid,datumTransform.position);
+    if(named){
+     const baseSource=sketchSource(sketch,v=>featureValue(v,doc));
+     const namedSource=axis2d
+      ?([u,v]:readonly [number,number])=>baseSource([axis2d.origin[0]+u*axis2d.radial[0]+v*axis2d.dir[0],axis2d.origin[1]+u*axis2d.radial[1]+v*axis2d.dir[1]])
+      :shiftedSource(baseSource,-axisOffset);
+     solid=nameRevolved(k,solid,namedSource,k.profile.bounds(profile).max[0]<=0);
+    }
+    if(revolveFrame){
+     solid=putOn(k,solid,revolveFrame,revolveFrame.origin);
+    }else{
+     if(plane==='XY')solid=rotateXYZ(k,solid,[-90,0,0]);
+     else if(plane==='YZ')solid=rotateXYZ(k,solid,[0,0,90]);
+     if(axisOffset)solid=k.translate(solid,plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]);
+     if(datumTransform){
+      if(datumTransform.rotation.some(v=>v!==0))solid=rotateXYZ(k,solid,datumTransform.rotation);
+      if(datumTransform.position.some(v=>v!==0))solid=k.translate(solid,datumTransform.position);
+     }
     }
     break;
    }

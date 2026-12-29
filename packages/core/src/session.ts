@@ -50,7 +50,7 @@ import {CODE_BINDING_DOCUMENT_VERSION,codeParameter, applyParametricBindings, as
 import type {CodeProgram} from './code.js';
 import {compileCode} from './code.js';
 import {hasTriangulatedLofts,normalizeCodeRevisions} from './code-revision.js';
-import {isOpenProfile,checkSketchCollection,closePathProfile,evaluateSketch,featureValue,hasPatternGrid,mapPatternSketch,isDatumPlane,isSketchFeature} from './features.js';
+import {isOpenProfile,checkSketchCollection,closePathProfile,evaluateSketch,featureValue,hasPatternGrid,mapPatternSketch,isDatumPlane,isFacePlane,isSketchFeature} from './features.js';
 import type {DatumPlane,PlanarSketch,SketchFaceFrame,SketchFacePlane,SketchPlane,SketchProfile,FeatureScalar,RevolutionFeature,MirrorFeature,PatternFeature,PatternSettings} from './features.js';
 import {DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION,FEATURE_TIMELINE_DOCUMENT_VERSION,RIB_DOCUMENT_VERSION} from './document-version.js';
 import {isSingleInputWrapper,moveBodyStep,reorderStep,stepReach,spliceStepBefore,stepsAbove} from './body-steps.js';
@@ -66,7 +66,7 @@ import {documentUsesCurvedSketches,documentUsesFacePathFrames,FACE_SKETCH_DOCUME
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsDirectFaceVersion,needsExactDraftVersion,needsMoveFacesVersion,isDomeOrSplit,needsOffsetFaceVersion,needsVariableFilletVersion} from './exact-feature.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,exactFaceName,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -80,7 +80,7 @@ import type {AssemblyMate} from './mates.js';
 function copyAssemblyJoints(joints:readonly CadJoint[],ids:Map<string,string>,existing:readonly CadJoint[]):CadJoint[]{const result:CadJoint[]=[];for(const joint of joints){const next={...structuredClone(joint),id:newId(),bodyA:ids.get(joint.bodyA)!,bodyB:ids.get(joint.bodyB)!};if(next.control&&[...existing,...result].some(j=>j.control?.port===next.control!.port))next.control={port:allocateMotorPort([...existing,...result])};result.push(next);}
  // Gear meshes follow their copied partner; a partner outside the copy is dropped.
  const copied=new Map(joints.map((joint,i)=>[joint.id,result[i].id]));for(const next of result)if(next.gearMesh){const partner=copied.get(next.gearMesh.joint);if(partner)next.gearMesh={...next.gearMesh,joint:partner};else delete next.gearMesh;}return result;}
-type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'>;
+type RevolutionInputs=Pick<RevolutionFeature,'angle'|'axisOffset'|'axisCurve'>;
 type SketchPatch=Partial<Pick<PlanarSketch,'name'|'plane'|'profile'|'artworkSourceId'|'artworkProfile'>>;
 const applyFaceFrames=(d:CadDocument,frames?:ReadonlyMap<string,SketchFaceFrame>)=>{
   if(!frames?.size)return;
@@ -91,7 +91,7 @@ const applyFaceFrames=(d:CadDocument,frames?:ReadonlyMap<string,SketchFaceFrame>
     }
   }
 };
-export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112 | 113 | 114 | 115 | 116 | 117){
+export function upgradeModelFeatures(doc:CadDocument,version:12|13|14|15|16|28|31|32|33|34|35|36|37|38|41|44|45|47|48|49|50|51|53|59|60|61|62|63|64|65|66|67|68|69|70|71|72|73|74|75|76|77|78|79|80|81|82|83|84|85|86|87|91|92|93|94|95|96|97|98|99|100|101|102 | 103 | 104 | 105 | 106 | 107 | 108 | 109 | 110 | 111 | 112 | 113 | 114 | 115 | 116 | 117 | 118){
   if(doc.version>=version)return;
   assertProvenanceUpgrade(doc);
   if(doc.version<6&&Object.hasOwn(doc,'modelSource'))throw new Error(t('Legacy modelSource data cannot be overwritten'));
@@ -115,9 +115,11 @@ function upgradeSketchProfile(doc:CadDocument,profile:SketchProfile){
   else if(doc.version<3)doc.version=3;
 }
 function appendRevolution(doc:CadDocument,id:string,sketchId:string,inputs:RevolutionInputs,position:Vec3){
-  upgradeModelFeatures(doc,12);
+  const facePlane=isFacePlane(doc.sketches?.[sketchId]?.plane);
+  upgradeModelFeatures(doc,inputs.axisCurve!==undefined||facePlane?REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION:12);
   doc.nodes[id]={id,kind:'revolution',featureVersion:1,sketchId,angle:inputs.angle,
     ...(inputs.axisOffset===undefined?{}:{axisOffset:inputs.axisOffset}),
+    ...(inputs.axisCurve===undefined?{}:{axisCurve:inputs.axisCurve}),
     name:uniqueObjectName(t('Revolution'),new Set(doc.roots.map(key=>doc.nodes[key].name))),
     color:'#eea52b',transform:{...identityTransform(),position}};
   doc.roots.push(id);
@@ -1117,17 +1119,22 @@ export function createCadSession(initial: CadDocument = createDocument(), option
       commit('Add sketch extrusion',d=>{upgradeSketchProfile(d,profile);if(isDatumPlane(options.plane))d.version=Math.max(d.version,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION) as CadDocument['version'];d.sketches??={};d.sketches[sketchId]={version:1,id:sketchId,name:options.name??'Sketch',plane:options.plane??'XY',profile:structuredClone(profile)};
         d.nodes[id]={id,kind:'extrusion',featureVersion:1,sketchId,distance:options.distance??10,symmetric:options.symmetric??false,name:uniqueObjectName(t('Extrusion'),new Set(d.roots.map(id=>d.nodes[id].name))),color:'#eea52b',transform:{...identityTransform(),position:options.position??[0,0,0]}};d.roots.push(id);return [id];});return id;
     },
-    revolveSketch(sketchId:string,options:RevolutionInputs&{position?:Vec3}) {
+    revolveSketch(sketchId:string,options:RevolutionInputs&{position?:Vec3},faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       const id=newId();
-      commit('Revolve sketch',d=>appendRevolution(d,id,sketchId,options,options.position??[0,0,0]));
+      commit('Revolve sketch',d=>{
+        applyFaceFrames(d,faceFrames);
+        return appendRevolution(d,id,sketchId,options,options.position??[0,0,0]);
+      });
       return id;
     },
-    addSketchRevolution(profile:SketchProfile,options:RevolutionInputs&{name:string;plane:PlanarSketch['plane'];position?:Vec3}) {
+    addSketchRevolution(profile:SketchProfile,options:RevolutionInputs&{name:string;plane:PlanarSketch['plane'];position?:Vec3},faceFrames?:ReadonlyMap<string,SketchFaceFrame>) {
       const id=newId(),sketchId=newId();
       commit('Revolve sketch',d=>{
         upgradeSketchProfile(d,profile);
+        if(isDatumPlane(options.plane))upgradeModelFeatures(d,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION);
         d.sketches??={};
         d.sketches[sketchId]={version:1,id:sketchId,name:options.name,plane:options.plane,profile:structuredClone(profile)};
+        applyFaceFrames(d,faceFrames);
         return appendRevolution(d,id,sketchId,options,options.position??[0,0,0]);
       });
       return id;
@@ -1138,9 +1145,12 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(node?.kind!=='revolution')throw new Error(t('Object is not a revolution'));
         guardConstructionEdit(d,id);
         if(inputs.sketch)editSketch(d,node.sketchId,inputs.sketch);
+        if(inputs.axisCurve!==undefined||isFacePlane(d.sketches?.[node.sketchId]?.plane))upgradeModelFeatures(d,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION);
         node.angle=inputs.angle;
         if(inputs.axisOffset===undefined)delete node.axisOffset;
         else node.axisOffset=inputs.axisOffset;
+        if(inputs.axisCurve===undefined)delete node.axisCurve;
+        else node.axisCurve=inputs.axisCurve;
       });
     },
     closeSketchPath(id:string,profile:Extract<SketchProfile,{kind:'path'}>,options:Pick<PlanarSketch,'name'|'plane'>) {

@@ -12,7 +12,7 @@ import type {CadDocument,Vec3} from './document.js';
 import {commandTokens} from './command-arguments.js';
 import {assertLicenceForImport,exportTerms,recordedSources} from './content-licence.js';
 import type {CommandToken} from './command-arguments.js';
-import {featureValue,isFacePlane,isOpenProfile,pointPatternSettings,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
+import {featureValue,isFacePlane,isOpenProfile,pointPatternSettings,revolveConstructionLines,evaluateMirror,evaluatePattern,evaluateRevolution,FeatureEvaluationError} from './features.js';
 import type {FeatureScalar,PathPatternSettings,PatternSettings,SketchFaceFrame,SketchPlane} from './features.js';
 import {faceSketchBehind} from './exact-feature.js';
 import {resolveFaceSketchFrame} from './face-edges.js';
@@ -589,19 +589,55 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  if(name==='revolve'){
-  const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>].');
+  const usage=t('Usage: revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curveId>]].');
   if(!tokens.length)throw new Error(usage);
   const sketches=Object.values(doc.sketches??{}),target=tokens[0].value,byId=sketches.find(sketch=>sketch.id===target),matches=byId?[byId]:sketches.filter(sketch=>sketch.name===target);
   if(matches.length!==1||isOpenProfile(matches[0].profile))throw new Error(t('Choose one closed sketch by ID or unique name.'));
-  const sketchId=matches[0].id;let i=1,angle:FeatureScalar=360,axisOffset:FeatureScalar|undefined;
-  if(i<tokens.length&&!isWord(tokens[i],'axis'))angle=scalar(tokens[i++],usage);
-  if(isWord(tokens[i],'axis')){axisOffset=scalar(tokens[i+1],usage);i+=2;}
+  const sketch=matches[0],sketchId=sketch.id;
+  if(isFacePlane(sketch.plane)&&sketch.plane.at)throw new Error(t('Only a closed sketch on a flat face can be revolved.'));
+  let i=1,angle:FeatureScalar=360,axisOffset:FeatureScalar|undefined,axisCurve:string|undefined;
+  if(i<tokens.length&&!isWord(tokens[i],'axis','line'))angle=scalar(tokens[i++],usage);
+  if(isWord(tokens[i],'axis')){
+   if(isWord(tokens[i+1],'line')){
+    i+=2;
+    if(i<tokens.length)axisCurve=tokens[i++].value;
+    else{
+     const lines=revolveConstructionLines(sketch,doc);
+     if(!lines.length)throw new Error(t('The sketch has no valid construction line for a revolve axis.'));
+     axisCurve=lines[0].id;
+    }
+   }else{axisOffset=scalar(tokens[i+1],usage);i+=2;}
+  }else if(isWord(tokens[i],'line')){
+   i++;
+   if(i<tokens.length)axisCurve=tokens[i++].value;
+   else{
+    const lines=revolveConstructionLines(sketch,doc);
+    if(!lines.length)throw new Error(t('The sketch has no valid construction line for a revolve axis.'));
+    axisCurve=lines[0].id;
+   }
+  }
   if(i<tokens.length)throw new Error(usage);
-  check(()=>evaluateRevolution({kind:'revolution',featureVersion:1,id:'revolution',sketchId,angle,...(axisOffset===undefined?{}:{axisOffset})},doc));
-  return {invocation:invocationOf('revolve',[quote(sketchId),formatScalar(angle),...(axisOffset===undefined?[]:['axis',formatScalar(axisOffset)])]),edits:true,run(session){
-   // As the sketch dialog revolves a saved sketch: the angle, and the axis offset unless automatic.
-   const id=session.revolveSketch(sketchId,{angle,...(axisOffset===undefined?{}:{axisOffset})});
-   return t`Revolved ${matches[0].name} by ${String(angle)}°: ${session.state.document.nodes[id].name}.`;
+  const options={angle,...(axisOffset===undefined?{}:{axisOffset}),...(axisCurve===undefined?{}:{axisCurve})};
+  const invocation=invocationOf('revolve',[quote(sketchId),formatScalar(angle),...(axisCurve!==undefined?['line',quote(axisCurve)]:axisOffset!==undefined?['axis',formatScalar(axisOffset)]:[])]);
+  const needsFaceFrame=isFacePlane(sketch.plane)&&(!sketch.plane.frame||faceSketchBehind(doc,sketchId));
+  if(needsFaceFrame){
+   return {invocation,edits:true,async:true,async run(target,_host,signal,record,exact){
+    if(!exact)throw new Error(t('A sketch on a face needs the exact kernel to locate its face first.'));
+    const revision=target.state.revision,{frame,kernel}=await resolveFaceSketchFrame(target.state.document,exact,sketchId,signal);
+    if(target.state.revision!==revision)throw new Error(t('The model changed while the exact kernel was running. Run the command again.'));
+    const now=target.state.document,cur=now.sketches![sketchId],trial:CadDocument={...now,sketches:{...now.sketches,[sketchId]:{...cur,plane:{...(cur.plane as Extract<typeof cur.plane,{face:string}>),frame}}}};
+    check(()=>evaluateRevolution({kind:'revolution',featureVersion:1,id:'revolution',sketchId,...options},trial));
+    const frames=new Map<string,SketchFaceFrame>([[sketchId,frame]]);
+    const commit=()=>target.withKernel(kernel,()=>target.revolveSketch(sketchId,options,frames));
+    const id=record?record(invocation,commit):commit();
+    return t`Revolved ${cur.name} by ${String(angle)}°: ${target.state.document.nodes[id].name}.`;
+   }};
+  }
+  check(()=>evaluateRevolution({kind:'revolution',featureVersion:1,id:'revolution',sketchId,...options},doc));
+  return {invocation,edits:true,run(session){
+   // As the sketch dialog revolves a saved sketch: the angle, and the axis offset or construction line unless automatic.
+   const id=session.revolveSketch(sketchId,options);
+   return t`Revolved ${sketch.name} by ${String(angle)}°: ${session.state.document.nodes[id].name}.`;
   }};
  }
  if(name==='rename'){

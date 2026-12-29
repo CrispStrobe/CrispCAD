@@ -33,7 +33,7 @@ export const sameModelValue=(a:any,b:any):boolean=>{
 function put(object:any,path:string[],value:any){let current=object;for(const key of path.slice(0,-1))current=current[key];current[path.at(-1)!]=value;}
 function at(object:any,path:string[]){for(const key of path){if(object===undefined)return undefined;object=object[key];}return object;}
 const kindFor=(node:SolidNode)=>node.kind==='boolean'?'combine':node.kind==='exact-feature'?'exactFeature':node.kind==='exact-body'?'exactBody':node.kind;
-const geometryFields=['size','radius','height','segments','operation','inputs','positions','indices','program','sketchId','featureVersion','distance','symmetric','angle','axisOffset','source','plane','offset','pattern','splitVersion','normal','side','edges','openFaces','display','instanceVersion'];
+const geometryFields=['size','radius','height','segments','operation','inputs','positions','indices','program','sketchId','featureVersion','distance','symmetric','angle','axisOffset','axisCurve','source','plane','offset','pattern','splitVersion','normal','side','edges','openFaces','display','instanceVersion'];
 function compactGenerators(document:CadDocument):Map<string,Set<string>>{
  const result=new Map<string,Set<string>>();for(const root of Object.values(document.nodes)){
   if(!root.generator)continue;const descendants=new Set<string>();const visit=(id:string)=>{if(descendants.has(id))return;descendants.add(id);const n=document.nodes[id];constructionInputs(n).forEach(visit);};visit(root.id);descendants.delete(root.id);

@@ -26,7 +26,7 @@ import {checkFollowedBodies} from './followed-bodies.js';
 import {hasEdgeLine,hasSpaceRules,hasSpaceWays,checkSpaceProfile,mapSpaceScalars,pathPoints,spacePath,spaceScalars} from './space-curve.js';
 import type {SpaceProfile} from './space-curve.js';
 import {sweepExpressions,sweepSketchIds} from './sweep-feature.js';
-import {EDGE_LINE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
+import {REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,EDGE_LINE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,MEETING_CURVES_DOCUMENT_VERSION,SPACE_RULES_DOCUMENT_VERSION,SPACE_CURVE_DOCUMENT_VERSION,OTHER_BODY_EDGES_DOCUMENT_VERSION,TEXT_ALONG_DOCUMENT_VERSION,CURVED_SKETCH_DOCUMENT_VERSION,DRAWN_SKETCH_DOCUMENT_VERSION,SKETCH_MAKERS_DOCUMENT_VERSION,DATUM_AND_CODE_POSTOP_DOCUMENT_VERSION} from './document-version.js';
 import {checkSketchDrawing,evaluateDrawing} from './sketch-drawing.js';
 import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
@@ -108,6 +108,8 @@ export interface RevolutionFeature {
   sketchId:string;
   angle:FeatureScalar;
   axisOffset?:FeatureScalar;
+  /** Document version 118: ID of a construction line curve inside a drawn sketch used as the revolve axis. */
+  axisCurve?:string;
 }
 export interface MirrorFeature {
   kind:'mirror';
@@ -368,30 +370,104 @@ export function evaluateExtrusion(node:ExtrusionFeature&{id:string},doc:CadDocum
     return {...profile,plane,datumTransform,distance,start:node.symmetric?-distance/2:0};
   } catch(error){if(error instanceof FeatureEvaluationError)throw error;throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});}
 }
-/** The axis is parallel to sketch Y and is positioned along sketch X. */
-export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDocument) {
+export interface RevolveAxis2D {
+  readonly origin:[number,number];
+  readonly dir:[number,number];
+  readonly radial:[number,number];
+  readonly angleDeg:number;
+}
+export interface RevolveConstructionLine {
+  readonly id:string;
+  readonly a:[number,number];
+  readonly b:[number,number];
+  readonly axis:RevolveAxis2D;
+}
+function constructionLineAxis(a:readonly [number,number],b:readonly [number,number]):RevolveAxis2D|undefined{
+  const dx=b[0]-a[0],dy=b[1]-a[1],len=Math.hypot(dx,dy);
+  if(!(len>1e-6))return undefined;
+  const ux=dx/len,uy=dy/len;
+  // Rotating (p - a) by angleDeg = atan2(ux, uy) maps dir (ux, uy) -> (0, 1) and radial (uy, -ux) -> (1, 0).
+  return {origin:[a[0],a[1]],dir:[ux,uy],radial:[uy,-ux],angleDeg:Math.atan2(ux,uy)*180/Math.PI};
+}
+/** Valid construction lines inside a drawn sketch that keep the closed profile on one side of the line. */
+export function revolveConstructionLines(sketch:PlanarSketch,doc:Pick<CadDocument,'parametric'>):RevolveConstructionLine[]{
+  if(sketch.profile.kind!=='drawing')return [];
+  let points:readonly (readonly [number,number])[];
+  try{const ev=evaluateSketch(sketch,doc);points=[ev.contour,...(ev.islands??[]).map(i=>i.contour)].flat();}catch{return [];}
+  if(!points.length)return [];
+  const out:RevolveConstructionLine[]=[];
+  for(const curve of sketch.profile.curves){
+    if(!curve.construction||curve.kind!=='line')continue;
+    const a=sketch.profile.points[curve.from],b=sketch.profile.points[curve.to];
+    if(!a||!b)continue;
+    const axis=constructionLineAxis(a,b);if(!axis)continue;
+    let min=Infinity,max=-Infinity;
+    for(const [x,y] of points){const u=(x-a[0])*axis.radial[0]+(y-a[1])*axis.radial[1];if(u<min)min=u;if(u>max)max=u;}
+    if(min<-1e-8&&max>1e-8)continue;
+    out.push({id:curve.id,a:[a[0],a[1]],b:[b[0],b[1]],axis});
+  }
+  return out;
+}
+/** Whether a revolution feature requires document version 118 (construction-line axis or flat face sketch). */
+export const needsRevolveAxisOrFaceVersion=(node:Pick<RevolutionFeature,'axisCurve'|'sketchId'>,doc:Pick<CadDocument,'sketches'>):boolean=>
+  node.axisCurve!==undefined||isFacePlane(doc.sketches?.[node.sketchId]?.plane);
+/** Revolves a closed sketch around sketch X = axisOffset (default: profile min X) or a construction line (`axisCurve`, v118), on a plane, datum plane, or flat face (v118). */
+export function evaluateRevolution(node:RevolutionFeature&{id:string},doc:CadDocument,faceFrame?:FaceFrame) {
   try {
     if(node.featureVersion!==1||typeof node.sketchId!=='string'||!Object.hasOwn(doc.sketches??{},node.sketchId))
       throw new Error(t('Revolution requires an existing sketch'));
     const sketch=doc.sketches![node.sketchId];
     if(isOpenProfile(sketch.profile))throw new Error(t('Close the sketch path before creating a solid.'));
-    const rawPlane=sketch.plane;if(isFacePlane(rawPlane))throw new Error(onFace());
-    let plane:SketchPlane,datumTransform:EvaluatedDatumTransform|undefined;
+    if(node.axisCurve!==undefined&&node.axisOffset!==undefined)
+      throw new Error(t('Choose either a construction line or an axis offset, not both'));
+    const rawPlane=sketch.plane;
+    if(isFacePlane(rawPlane)&&rawPlane.at)throw new Error(t('Only a closed sketch on a flat face can be revolved.'));
+    let plane:SketchPlane='XY',datumTransform:EvaluatedDatumTransform|undefined;
     if(isDatumPlane(rawPlane)){
       const datum=doc.datumPlanes?.[rawPlane.datum];
       if(!datum)throw new Error(t`Datum plane not found: ${rawPlane.datum}`);
       datumTransform=evaluateDatumPlane(datum,doc);
       plane=datumTransform.base;
-    }else plane=rawPlane;
+    }else if(!isFacePlane(rawPlane)){
+      plane=rawPlane;
+    }
     const profile=evaluateSketch(sketch,doc);
     const angle=featureValue(node.angle,doc,'deg');
     if(Math.abs(angle)<.1||Math.abs(angle)>360)throw new Error(t('Sweep magnitude must be between 0.1° and 360°'));
-    const radial=[profile.contour,...(profile.islands??[]).map(island=>island.contour)].flat().map(point=>point[0]);
-    const min=Math.min(...radial),max=Math.max(...radial);
-    const axisOffset=node.axisOffset===undefined?min:featureValue(node.axisOffset,doc);
-    if(Math.abs(axisOffset)>100000)throw new Error(t('Axis must be within 100000 mm of the sketch origin'));
-    if(min<axisOffset-1e-8&&max>axisOffset+1e-8)throw new Error(t('Revolved profiles must stay on one side of the radial axis'));
-    return {...profile,plane,datumTransform,angle,axisOffset};
+    const pts=[profile.contour,...(profile.islands??[]).map(island=>island.contour)].flat();
+    let axisOffset=0;
+    let axis2d:RevolveAxis2D|undefined;
+    if(node.axisCurve!==undefined){
+      if(typeof node.axisCurve!=='string'||!node.axisCurve||sketch.profile.kind!=='drawing')
+        throw new Error(t('Choose a construction line inside a drawn sketch as the revolve axis'));
+      const curve=sketch.profile.curves.find(c=>c.id===node.axisCurve&&c.kind==='line'&&c.construction);
+      if(!curve||curve.kind!=='line')throw new Error(t('The revolve axis must be a construction line in the sketch'));
+      const a=sketch.profile.points[curve.from],b=sketch.profile.points[curve.to];
+      const built=a&&b?constructionLineAxis(a,b):undefined;
+      if(!built)throw new Error(t('The revolve axis construction line has no length'));
+      let min=Infinity,max=-Infinity;
+      for(const [x,y] of pts){const u=(x-built.origin[0])*built.radial[0]+(y-built.origin[1])*built.radial[1];if(u<min)min=u;if(u>max)max=u;}
+      if(min<-1e-8&&max>1e-8)throw new Error(t('Revolved profiles must stay on one side of the radial axis'));
+      axis2d=built;
+    }else{
+      const radial=pts.map(point=>point[0]);
+      const min=Math.min(...radial),max=Math.max(...radial);
+      axisOffset=node.axisOffset===undefined?min:featureValue(node.axisOffset,doc);
+      if(Math.abs(axisOffset)>100000)throw new Error(t('Axis must be within 100000 mm of the sketch origin'));
+      if(min<axisOffset-1e-8&&max>axisOffset+1e-8)throw new Error(t('Revolved profiles must stay on one side of the radial axis'));
+    }
+    let revolveFrame:FaceFrame|undefined;
+    if(isFacePlane(rawPlane)||axis2d){
+      const base=sketchPlaneFrame(doc,rawPlane,faceFrame,node.id);
+      const ax:RevolveAxis2D=axis2d??{origin:[axisOffset,0],dir:[0,1],radial:[1,0],angleDeg:0};
+      const origin:Vec3=[0,1,2].map(i=>base.origin[i]+ax.origin[0]*base.u[i]+ax.origin[1]*base.v[i]) as Vec3;
+      const u:Vec3=[0,1,2].map(i=>ax.radial[0]*base.u[i]+ax.radial[1]*base.v[i]) as Vec3;
+      const v:Vec3=[-base.n[0],-base.n[1],-base.n[2]];
+      const n:Vec3=[0,1,2].map(i=>ax.dir[0]*base.u[i]+ax.dir[1]*base.v[i]) as Vec3;
+      revolveFrame={origin,u,v,n};
+      if(!axis2d)axis2d=ax;
+    }
+    return {...profile,plane,datumTransform,angle,axisOffset,axis2d,revolveFrame};
   }catch(error){
     if(error instanceof FeatureEvaluationError)throw error;
     throw new FeatureEvaluationError({source:'feature',id:node.id,message:error instanceof Error?error.message:String(error)});
@@ -490,7 +566,12 @@ export function checkFeatures(doc:CadDocument) {
     else if(node.kind==='mirror')evaluateMirror(node,doc);
     else if(node.kind==='pattern')evaluatePattern(node,doc);
     else if(node.kind==='exact-feature'){const settings=evaluateExactFeature(node,doc);if(settings.sketchId)checkFaceSketchFeature(doc,settings.sketchId,node.name);}
-    else if(node.kind==='revolution'){if(doc.version<12)throw new Error(t('Revolution features require document version 12'));evaluateRevolution(node,doc);}
+    else if(node.kind==='revolution'){
+      if(doc.version<12)throw new Error(t('Revolution features require document version 12'));
+      if(doc.version<REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION&&needsRevolveAxisOrFaceVersion(node,doc))
+        throw new Error(t('Construction-line and face-sketch revolutions require document version 118'));
+      evaluateRevolution(node,doc);
+    }
   }
 }
 export function sketchFeatureExpressions(node:ExtrusionFeature|RevolutionFeature):string[] {

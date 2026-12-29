@@ -33,7 +33,7 @@ import type {CadDocument,SolidNode,Vec3} from './document.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,checkEdgeReferences,isEdgeReferences,isExactFaceName,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
-import {FACE_SKETCH_DOCUMENT_VERSION,facePathBody,ownPlacement,placementAfter,placementBack,relativeBodyPlacement,upToFaceBody} from './face-sketch.js';
+import {FACE_SKETCH_DOCUMENT_VERSION,facePathBody,ownPlacement,placementAfter,placementBack,relativeBodyPlacement,upToFaceBody,worldFaceFrame} from './face-sketch.js';
 import {CURVED_SKETCH_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION} from './document-version.js';
 import {CORNER_RELIEF_DOCUMENT_VERSION,HEM_DOCUMENT_VERSION,PARTIAL_FLANGE_DOCUMENT_VERSION,needsCornerReliefVersion,needsHemVersion,needsPartialFlangeVersion,SHEET_METAL_DOCUMENT_VERSION,SHEET_METAL_OPERATIONS,SHEET_METAL_SETTING_KEYS,evaluateSheetMetal,isSheetMetalOperation,mapSheetMetalScalars,needsSheetMetalVersion,sheetMetalExpressions} from './sheet-metal.js';
 import type {EvaluatedSheetMetal,SheetMetalSettings} from './sheet-metal.js';
@@ -442,7 +442,9 @@ function subtreeOf(doc:CadDocument,whole=false){
   if(n.kind==='extrusion'||n.kind==='revolution'||n.kind==='rib'||n.kind==='exact-feature'&&n.sketchId){
    const sketchId=n.sketchId!,sketch=doc.sketches?.[sketchId];
    if(sketch&&!sketches.has(sketchId)){const {id:_profileId,made:_made,...profile}=sketch.profile as typeof sketch.profile&{made?:unknown};sketches.set(sketchId,{plane:sketch.plane,profile,...datumOf(sketch.plane),...(sketchBehind(doc,sketchId)?{behind:true}:{})});collect(profile);}
-   entry.sketchId=sketch?canonical(sketches.get(sketchId)):null;
+   let faceAt:unknown;
+   if(n.kind==='revolution'&&sketch&&isFacePlane(sketch.plane)&&sketch.plane.frame){try{faceAt=worldFaceFrame(doc,sketch.plane.frame,key);}catch{/* Told when it is built. */}}
+   entry.sketchId=sketch?canonical(faceAt!==undefined?[sketches.get(sketchId),faceAt]:sketches.get(sketchId)):null;
   }
   collect(entry);nodes[index]=entry;return index;
  };

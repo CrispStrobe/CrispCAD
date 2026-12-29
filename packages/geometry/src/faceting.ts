@@ -228,7 +228,7 @@ export function nodeFaceting(doc:CadDocument,id:string,tools:FacetingTools,cache
    case 'hole':return turned([holeProfile(node) as unknown as Ring],FLAT,360,node.segments);
    case 'code':return shapeFaceting(tools.script(node),tools);
    case 'extrusion':{const f=sketchFaceting(doc.sketches![node.sketchId].profile,doc);return {volume:f.area*evaluateExtrusion(node,doc).distance,sag:f.sag};}
-   case 'revolution':{const {contour,angle,axisOffset}=evaluateRevolution(node,doc),outer=contour.map(([x,y]):[number,number]=>[x-axisOffset,y]);return turned([outer],sketchFaceting(doc.sketches![node.sketchId].profile,doc),angle,tools.turnSegments);}
+   case 'revolution':{const {contour,angle,axisOffset,axis2d}=evaluateRevolution(node,doc),outer=contour.map(([x,y]):[number,number]=>axis2d?[(x-axis2d.origin[0])*axis2d.radial[0]+(y-axis2d.origin[1])*axis2d.radial[1],(x-axis2d.origin[0])*axis2d.dir[0]+(y-axis2d.origin[1])*axis2d.dir[1]]:[x-axisOffset,y]);return turned([outer],sketchFaceting(doc.sketches![node.sketchId].profile,doc),angle,tools.turnSegments);}
    case 'mirror':case 'split':return under(node.source);
    case 'rib':return ribFaceting(under(node.source),evaluateRib(node,doc),tools.local(id).surfaceArea());
    case 'pattern':{const f=under(node.source);return {volume:f.volume*evaluatePattern(node,doc).count,sag:f.sag};}

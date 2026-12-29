@@ -102,7 +102,7 @@ const portableNode=(value:unknown,design:Design):value is PortableNode=>{
  if(value.kind==='boolean')return ['union','subtract','intersect'].includes(value.operation as string)&&Array.isArray(value.inputs)&&value.inputs.length>=2&&value.inputs.every(id=>typeof id==='string')&&(value.useHoleRoles===undefined||value.useHoleRoles===true);
  if(value.featureVersion!==1||typeof value.sketchId!=='string')return false;
  if(value.kind==='extrusion')return scalar(value.distance,design)&&typeof value.symmetric==='boolean';
- return value.kind==='revolution'&&scalar(value.angle,design,'deg')&&(value.axisOffset===undefined||scalar(value.axisOffset,design));
+ return value.kind==='revolution'&&scalar(value.angle,design,'deg')&&(value.axisOffset===undefined||scalar(value.axisOffset,design))&&(value.axisCurve===undefined||typeof value.axisCurve==='string'&&!!value.axisCurve);
 };
 /** A closed sketch on a principal plane. Rectangles and circles may use expressions of the
  * journal's parameters; other profiles use literal values only. */
@@ -409,6 +409,7 @@ function featureShape(node:FeatureNode,sketch:PlanarSketch):string{
   if(sketch.plane==='XZ')shape=`rotate([90, 0, 0], ${shape})`;
   else if(sketch.plane==='YZ')shape=`rotate([90, 0, 90], ${shape})`;
  }else{
+  if(node.axisCurve!==undefined||typeof sketch.plane==='object')throw new Error('non-portable revolution');
   // The axis is parallel to sketch Y at sketch X = axisOffset (default: the profile's smallest X).
   const axis=node.axisOffset===undefined?defaultAxis(sketch):node.axisOffset;
   shape=`revolve(${moved2d(typeof axis==='number'?-axis:negatedText(axis),0,profile)}, ${scalarText(node.angle)}, 128)`;

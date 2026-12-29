@@ -50,7 +50,7 @@ export const messages:Record<string,string>={
  'row {0}, column {1} of {2}':'Zeile {0}, Spalte {1} von {2}',
  'Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright] | pattern ["name"|id] points <"sketch"> <all|point-id|X,Y> … .':'Verwendung: pattern ["Name"|ID] linear <x|y|z> <Anzahl> <Abstand> [grid <Achse> <Anzahl> <Abstand>] | pattern ["Name"|ID] circular <x|y|z> <Anzahl> [sweep <Grad>] [center <a>,<b>] | pattern ["Name"|ID] path <"Linie"> <Anzahl> [spacing <mm>] [start <mm>] [reverse] [upright] | pattern ["Name"|ID] points <"Skizze"> <all|Punkt-ID|X,Y> … .',
  'Usage: rename ["name"|id] "new name".':'Verwendung: rename ["Name"|ID] "neuer Name".',
- 'Usage: revolve <sketch ID or "name"> [angle] [axis <offset>].':'Verwendung: revolve <Skizzen-ID oder "Name"> [Winkel] [axis <Versatz>].',
+ 'Usage: revolve <sketch ID or "name"> [angle] [axis <offset>|line [<curveId>]].':'Verwendung: revolve <Skizzen-ID oder "Name"> [Winkel] [axis <Versatz>|line [<Kurven-ID>]].',
  'Usage: material [all|"name"|id ...] <{0}>.':'Verwendung: material [all|"Name"|ID ...] <{0}>.',
  'drop needs evaluated geometry; run it in a host that provides it.':'drop braucht ausgewertete Geometrie; führen Sie den Befehl in einer Umgebung aus, die sie bereitstellt.',
  '{0}: {1} → {2}.':'{0}: {1} → {2}.',

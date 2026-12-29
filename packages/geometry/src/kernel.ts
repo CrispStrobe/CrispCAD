@@ -491,19 +491,29 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
         break;
       }
       case 'revolution': {
-        const {contour,holes,islands,plane,datumTransform,angle,axisOffset}=evaluateRevolution(node,doc);
+        const {contour,holes,islands,plane,datumTransform,angle,axisOffset,axis2d,revolveFrame}=evaluateRevolution(node,doc);
         const polygons=[contour,...(holes??[]),...(islands??[]).flatMap(island=>[island.contour,...island.holes])].map(loop=>loop.map(([x,y]):[number,number]=>{
+          if(axis2d){
+            const dx=x-axis2d.origin[0],dy=y-axis2d.origin[1];
+            const radial=dx*axis2d.radial[0]+dy*axis2d.radial[1],axial=dx*axis2d.dir[0]+dy*axis2d.dir[1];
+            return [Math.abs(radial)<1e-8?0:radial,axial];
+          }
           const radial=x-axisOffset;
           return [Math.abs(radial)<1e-8?0:radial,y];
         }));
         solid=revolve(keepProfile(new module.CrossSection(polygons,'EvenOdd')),angle,turnSegments);
         if(solid.isEmpty()||solid.volume()<=1e-8)throw new Error(t('Revolution produces no printable solid'));
-        if(plane==='XY')solid=keep(solid.rotate([-90,0,0]));
-        else if(plane==='YZ')solid=keep(solid.rotate([0,0,90]));
-        if(axisOffset)solid=keep(solid.translate(plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]));
-        if(datumTransform){
-          if(datumTransform.rotation.some(v=>v!==0))solid=keep(solid.rotate(datumTransform.rotation));
-          if(datumTransform.position.some(v=>v!==0))solid=keep(solid.translate(datumTransform.position));
+        if(revolveFrame){
+          const {u,v,n,origin}=revolveFrame;
+          solid=keep(solid.transform([u[0],u[1],u[2],0,v[0],v[1],v[2],0,n[0],n[1],n[2],0,origin[0],origin[1],origin[2],1]));
+        }else{
+          if(plane==='XY')solid=keep(solid.rotate([-90,0,0]));
+          else if(plane==='YZ')solid=keep(solid.rotate([0,0,90]));
+          if(axisOffset)solid=keep(solid.translate(plane==='YZ'?[0,axisOffset,0]:[axisOffset,0,0]));
+          if(datumTransform){
+            if(datumTransform.rotation.some(v=>v!==0))solid=keep(solid.rotate(datumTransform.rotation));
+            if(datumTransform.position.some(v=>v!==0))solid=keep(solid.translate(datumTransform.position));
+          }
         }
         break;
       }
