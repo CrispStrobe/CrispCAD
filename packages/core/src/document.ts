@@ -13,7 +13,7 @@ import {POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,SPACE_CURVE
 import type {ModelSource} from './model-source.js';
 import {compileCode} from './code.js';
 import type {CodeProgram} from './code.js';
-import {checkFeatures,hasPatternGrid,isDatumPlane,isFacePlane} from './features.js';
+import {checkFeatures,hasPatternGrid,isDatumPlane,isFacePlane,patternExpressions} from './features.js';
 import type {DatumPlane,PlanarSketch,ExtrusionFeature,RevolutionFeature,MirrorFeature,PatternFeature} from './features.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,checkCodeDisplay,checkExactFeatureShape} from './exact-feature.js';
 import type {ExactFeature,ExactFeatureDisplay} from './exact-feature.js';
@@ -117,6 +117,7 @@ function compactNodeBuffers(shape:Record<string,unknown>,node:SolidNode){
  * their sketches and scripts, but not where the body stands, its name, colour or material. */
 function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):string{
  const seen=new Set<string>(),nodes:unknown[]=[],sketches:unknown[]=[];
+ let hasFormula=false;
  const visit=(id:string)=>{
   const node=doc.nodes[id];
   if(seen.has(id)||!node)return;
@@ -125,6 +126,9 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   if((node.kind==='exact-feature'||node.kind==='surface'||node.kind==='loft'||node.kind==='code')&&node.display)(shape as Record<string,unknown>).display=node.display.sourceKey;
   else compactNodeBuffers(shape,node);
   nodes.push([shape,id===bodyId?(includeScale?transform.scale:null):transform]);
+  if(node.kind==='pattern'&&patternExpressions(node.pattern).length)hasFormula=true;
+  if((node.kind==='mirror'||node.kind==='split')&&typeof node.offset==='string')hasFormula=true;
+  if(node.kind==='rib'&&(typeof node.thickness==='string'||typeof node.draft==='string'))hasFormula=true;
   for(const sketchId of nodeSketchIds(node)){
    const sk=doc.sketches?.[sketchId];if(!sk)continue;
    sketches.push(sk.plane,sk.profile,isDatumPlane(sk.plane)?doc.datumPlanes?.[sk.plane.datum]:null);
@@ -135,8 +139,8 @@ function bodyShapeKeyInner(doc:CadDocument,bodyId:string,includeScale:boolean):s
   for(const input of modelInputs(node))visit(input);
  };
  visit(bodyId);
- // Sketch values may be formulas of parameters.
- return shortHash(JSON.stringify([nodes,sketches,sketches.length?doc.parametric:null]));
+ // Sketch and feature values may be formulas of parameters.
+ return shortHash(JSON.stringify([nodes,sketches,sketches.length||hasFormula?doc.parametric:null]));
 }
 export function bodyShapeKey(doc:CadDocument,bodyId:string):string{return bodyShapeKeyInner(doc,bodyId,true);}
 /** Like `bodyShapeKey`, but independent of the root body's own `transform.scale` (for unscaled mesh caching). */

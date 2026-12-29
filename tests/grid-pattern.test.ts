@@ -81,5 +81,13 @@ it('keeps formulas in model source and fragments and rejects partial, oversized 
   expect(()=>session.editPattern(id,settings)).toThrow();
   expect(session.serialize()).toBe(text);
  }
- expect(()=>validateDocument({...doc,version:114})).toThrow(/require document version 115/);
+  expect(()=>validateDocument({...doc,version:114})).toThrow(/require document version 115/);
+ // Changing a parameter driving a pattern on a primitive invalidates the Manifold mesh cache immediately.
+ expect(mesh.evaluate(session.state.document).bodies[0].volume).toBeCloseTo(6*192,4);
+ session.setParametric({version:1,parameters:{rows:{unit:'scalar',expression:'3'},pitch:{unit:'mm',expression:'14'}},bindings:[]});
+ const grownMesh=mesh.evaluate(session.state.document).bodies[0],grownExact=exact.measure(session.state.document,[id]).bodies[0];
+ expect(grownMesh.volume).toBeCloseTo(9*192,4);
+ expect(grownExact.volume).toBeCloseTo(9*192,4);
+ expect(grownMesh.bounds.min[1]).toBeCloseTo(-31,4);
+ expect(grownExact.bounds.min[1]).toBeCloseTo(-31,4);
 });
