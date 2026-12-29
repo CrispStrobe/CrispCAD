@@ -433,6 +433,15 @@ Options: `title "T"`, `scale 1:5|1:2|1:1|2:1|5:1`, `hidden on|off`, `zones on|of
 `section off`, `source <body>` (part sheets, `set` only), and on assembly sheets
 `parts-list on|off`, `bend-table on|off` (version 70), `hole-table on|off` (version 108), `exact on|off`, `auto-dimensions on|off` and `explode "view"|off`; `new`
 also takes `id <id>`. A part sheet's `<body>` is the extrusion's id or name, or its sketch's name.
+
+Exact assembly sheets also take `center-marks on|off` and
+`detail top|front|right U,V <radius> <2|3|4>` or `detail off` (version 120).
+Use world XY, XZ or YZ for U,V and model millimetres for the radius. The detail magnification
+multiplies the sheet scale. For example, `drawing set Plate exact on center-marks on detail top 11,0 3 3`
+marks the holes and magnifies a 3 mm-radius crop threefold. The matching MCP settings are
+`centerMarks`, `detailView`, `detailCenter` (two coordinates), `detailRadius` and
+`detailMagnification`. Set `detailView` to `off` to clear the detail before adding a section.
+
 Dimension kinds are those of the dialog: `linear-x`, `linear-y`, `aligned` (two anchors),
 `diameter`, `radius`, `arc-length` (one circle or arc anchor); `at` is in paper millimetres.
 A dimension set (document version 55, part sheets) measures up to 16 point anchors from an origin

@@ -820,6 +820,13 @@ names are remapped on paste. When an exact edit wraps the owning body, the
 connector follows it and keeps its anchor name. Preview positions are
 transient and do not enter history.
 
+**Version 120 adds circular detail views and hole center marks on exact assembly drawings.**
+A sheet can store `centerMarks: true` and one `detail: {view, center, radius, magnification}`.
+The view index is 0 for top, 1 for front and 2 for right. The center is a pair on that view's
+world axes (XY, XZ or YZ), the radius is in model millimetres, and magnification is 2, 3 or 4
+times the sheet scale. The detail uses the section's corner and requires an exact sheet with
+the section off. The crop and center marks are regenerated from each evaluation.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

@@ -66,7 +66,7 @@ import {documentUsesCurvedSketches,documentUsesFacePathFrames,FACE_SKETCH_DOCUME
 import {COONS_SURFACE_DOCUMENT_VERSION,SURFACE_ADVANCED_DOCUMENT_VERSION,SURFACE_DEFINITION_KEYS,SURFACE_DOCUMENT_VERSION,SURFACE_NETWORK_EXTEND_DOCUMENT_VERSION,checkSurfaceDefinition,isSheetNode,isSurfaceOperation,needsAdvancedSurfaceVersion,needsSurfaceNetworkExtendVersion,needsSurfaceVersion,sheetMessage,surfaceKey} from './surfaces.js';
 import type {SurfaceDefinition} from './surfaces.js';
 import {EXACT_DRAFT_DOCUMENT_VERSION,EXACT_FEATURE_SETTING_KEYS,carryExactFeatureKeys,exactCodeKey,exactFeatureKey,mapExactFeatureIds,needsDirectFaceVersion,needsExactDraftVersion,needsMoveFacesVersion,isDomeOrSplit,needsOffsetFaceVersion,needsVariableFilletVersion} from './exact-feature.js';
-import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,MATE_CONNECTOR_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
+import {DIRECT_FACE_DOCUMENT_VERSION,FACE_PATH_DOCUMENT_VERSION,UP_TO_FACE_DOCUMENT_VERSION,FACE_BOUNDARY_PULL_DOCUMENT_VERSION,POINT_PATTERN_DOCUMENT_VERSION,GRID_PATTERN_DOCUMENT_VERSION,REVOLVE_AXIS_AND_FACE_DOCUMENT_VERSION,MATE_CONNECTOR_DOCUMENT_VERSION,DRAWING_DETAIL_DOCUMENT_VERSION,MOVE_FACES_DOCUMENT_VERSION,REPLACE_FACE_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION,DOME_SPLIT_DOCUMENT_VERSION,PATH_PATTERN_DOCUMENT_VERSION,OFFSET_FACE_DOCUMENT_VERSION,VARIABLE_FILLET_DOCUMENT_VERSION} from './document-version.js';
 import {EDGE_GROUP_DOCUMENT_VERSION,needsEdgeGroupVersion} from './edge-group-rule.js';
 import {EXACT_EDGE_REFERENCE_DOCUMENT_VERSION,FACE_PROVENANCE_DOCUMENT_VERSION,checkEdgeReferences,documentUsesFaceProvenance,documentUsesFeatureFaces,exactFaceName,isEdgeReferences,mapEdgeReferenceIds,mapFaceNameIds} from './exact-edge-references.js';
 import type {ExactEdgeReferences} from './exact-edge-references.js';
@@ -923,6 +923,7 @@ export function createCadSession(initial: CadDocument = createDocument(), option
         if(dimensionIdentityUsed(sheet)&&d.version<DIMENSION_IDENTITY_DOCUMENT_VERSION)d.version=DIMENSION_IDENTITY_DOCUMENT_VERSION;
         if(sheet.bendTable!==undefined&&d.version<BEND_TABLE_DOCUMENT_VERSION)d.version=BEND_TABLE_DOCUMENT_VERSION;
         if(sheet.holeTable!==undefined&&d.version<HOLE_TABLE_DOCUMENT_VERSION)d.version=HOLE_TABLE_DOCUMENT_VERSION;
+        if((sheet.centerMarks!==undefined||sheet.detail!==undefined)&&d.version<DRAWING_DETAIL_DOCUMENT_VERSION)d.version=DRAWING_DETAIL_DOCUMENT_VERSION;
         d.drawings=sheetId?sheets.map(item=>item.id===id?sheet:item):[...sheets,sheet];
       });
       return id;

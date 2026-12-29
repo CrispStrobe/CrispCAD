@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: BSD-3-Clause
-import {HOLE_TABLE_DOCUMENT_VERSION} from './document-version.js';
+import {DRAWING_DETAIL_DOCUMENT_VERSION,HOLE_TABLE_DOCUMENT_VERSION} from './document-version.js';
 import {t} from './i18n.js';
 import type {FeatureScalar,SketchProfile} from './features.js';
 import type {SketchPoint} from './sketch-outline.js';
@@ -10,6 +10,14 @@ import {isExactFaceName,isExactFaceOrigin,parseEdgeReference} from './exact-edge
 
 export const drawingScales = ['1:5','1:2','1:1','2:1','5:1'] as const;
 export type DrawingScale = typeof drawingScales[number];
+export const drawingDetailMagnifications=[2,3,4] as const;
+/** The crop's center in the parent view's world axes (XY, XZ or YZ) and radius in model mm. */
+export type DrawingDetail={
+ view:0|1|2;
+ center:SketchPoint;
+ radius:number;
+ magnification:typeof drawingDetailMagnifications[number];
+};
 export type DrawingSource = {featureId:string; sketchId:string; profileId:string};
 export type AssemblyDrawingSource = {kind:'assembly'};
 export type DrawingSectionJog = {at:FeatureScalar; position:FeatureScalar};
@@ -84,7 +92,9 @@ export type DrawingInputs = {title:string; titleBlock?:DrawingTitleBlock; source
  /** Assembly sheets, document version 70: a page with the bend table of each sheet-metal body (P12c), its order where checked. */
  bendTable?:true;
  /** Assembly sheets, document version 108: a page with the holes of each body, and their labels in the views. */
- holeTable?:true};
+ holeTable?:true;
+ /** Exact assembly sheets, document version 120. */
+ centerMarks?:true; detail?:DrawingDetail};
 /** The document version that stores a sheet's bend table. */
 export const BEND_TABLE_DOCUMENT_VERSION=70;
 /** The document version that stores ordinate and baseline dimension sets on part sheets. */
@@ -184,6 +194,14 @@ function distanceAnchor(value:unknown,version:number):boolean{
  return withIdentity(value,['bodyId','edge'],['faces','origin','shape'],version)&&Array.isArray(edge)&&edge.length===2&&Array.from(edge).every(edgePoint)&&(edge[0] as Vec3).some((v,i)=>v!==(edge[1] as Vec3)[i]);
 }
 
+export function validDrawingDetail(value:unknown):value is DrawingDetail{
+ return record(value)&&onlyKeys(value,['view','center','radius','magnification'])&&
+  (value.view===0||value.view===1||value.view===2)&&Array.isArray(value.center)&&value.center.length===2&&
+  Array.from(value.center).every(axis=>typeof axis==='number'&&Number.isFinite(axis)&&Math.abs(axis)<=1e6)&&
+  typeof value.radius==='number'&&Number.isFinite(value.radius)&&value.radius>=.01&&value.radius<=1e6&&
+  (value.magnification===2||value.magnification===3||value.magnification===4);
+}
+
 const sectionScalar=(value:unknown):value is FeatureScalar=>typeof value==='number'
  ? Number.isFinite(value)&&Math.abs(value)<=100000
  : typeof value==='string'&&!!value.trim()&&value.length<=160&&!/[\u0000-\u001f]/.test(value);
@@ -219,6 +237,10 @@ export function checkDrawingSheets(doc:CadDocument) {
   if(sheet.zones!==undefined&&(doc.version<ZONE_GRID_DOCUMENT_VERSION||sheet.zones!==true))throw invalid();
   if(sheet.bendTable!==undefined&&(doc.version<BEND_TABLE_DOCUMENT_VERSION||sheet.bendTable!==true||!isAssemblyDrawingSource(sheet.source)))throw invalid();
   if(sheet.holeTable!==undefined&&(doc.version<HOLE_TABLE_DOCUMENT_VERSION||sheet.holeTable!==true||!isAssemblyDrawingSource(sheet.source)))throw invalid();
+  if((sheet.centerMarks!==undefined||sheet.detail!==undefined)&&(
+   doc.version<DRAWING_DETAIL_DOCUMENT_VERSION||!isAssemblyDrawingSource(sheet.source)||sheet.exactEdges!==true||
+   sheet.centerMarks!==undefined&&sheet.centerMarks!==true||sheet.detail!==undefined&&(sheet.section!==undefined||!validDrawingDetail(sheet.detail))
+  ))throw invalid();
   if(sheet.datums!==undefined||sheet.tolerances!==undefined)checkDrawingGdt(sheet as DrawingSheet,doc.version,invalid);
   if(sheet.section!==undefined){
    if(doc.version<10||!record(sheet.section)||!['u','v'].includes(String(sheet.section.axis)))throw invalid();

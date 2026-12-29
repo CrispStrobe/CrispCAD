@@ -11,6 +11,35 @@ Newest first.
 
 ## 2026-12-29
 
+### Circular drawing detail views and hole center marks (v120, P52)
+
+Exact assembly sheets save a circular crop in a top, front or right view.
+The editor and the drawing command accept world coordinates and a crop radius
+in model millimetres. A touch picker can set the center from the parent view.
+The 2×, 3× or 4× detail replaces the isometric view and uses the same corner
+as the section. The caption gives the resulting paper scale.
+
+Center marks use visible end-on cylindrical holes. A counterbore shares one
+cross with its bore. A complete evenly spaced group of at least four same-size
+holes on one body gets a dash-dot bolt circle. DXF and DWG retain that circle
+as a native circle on the CENTER layer. Lines, arcs and ellipses are clipped to the detail
+circle before export, with clipped arcs and ellipses retaining their conics.
+
+Two drawing problems came up in the workflow. A crop that missed all edges
+initially cleared the parent preview and left the picker unavailable. The
+editor now keeps the parent preview available for moving the crop. DXF
+extents previously used the full radius of clipped arcs and skipped
+ellipses. They now follow the visible conic intervals, even when a cropped
+arc's center sits off the page.
+
+The VPS passed 43 focused checks, the German translation checker, all 80
+CrispWright SB3 version round-trips and the standalone build. The new browser
+case passed in desktop Chromium and emulated iPad, including touch-sized
+controls, picking a bore, saving the sheet and reopening it. The existing
+iPad test for automatic dimensions and SVG/DXF export also passed.
+The CLI example draws four Ø4 bores on a Ø20 bolt circle and saves
+a 4:1 detail plus PDF, SVG, DXF and DWG exports.
+
 ### 3D tape-measure construction guides (P52)
 
 Added toggleable 3D construction guide lines and guide points as a pure view

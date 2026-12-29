@@ -137,7 +137,22 @@ export function drawingDxfBytes(layout:DrawingLayout,version:DxfVersion='R2000')
  const min=[Infinity,Infinity],max=[-Infinity,-Infinity];
  const grow=(x:number,y:number)=>{min[0]=Math.min(min[0],x);min[1]=Math.min(min[1],y);max[0]=Math.max(max[0],x);max[1]=Math.max(max[1],y);};
  for(const path of layout.paths)for(const [x,y] of path.points)grow(x,y);
- for(const {center:[x,y],radius} of layout.circles){grow(x-radius,y-radius);grow(x+radius,y+radius);}
+ // A detail crop may keep only a small arc of a conic whose centre lies off the page.
+ const conicBounds=(ellipse:NonNullable<DrawingLayout['ellipses']>[number])=>{
+  const [mx,my]=ellipse.major,turn=2*Math.PI;
+  const x=Math.atan2(-my*ellipse.ratio,mx),y=Math.atan2(mx*ellipse.ratio,my);
+  grow(...ellipsePoint(ellipse,ellipse.start));
+  grow(...ellipsePoint(ellipse,ellipse.start+ellipse.sweep));
+  for(const angle of [x,x+Math.PI,y,y+Math.PI]){
+   const offset=((angle-ellipse.start)%turn+turn)%turn;
+   if(offset<=ellipse.sweep)grow(...ellipsePoint(ellipse,angle));
+  }
+ };
+ for(const {center,radius,arc} of layout.circles){
+  const start=arc?(arc.sweep<0?arc.start+arc.sweep:arc.start):0;
+  conicBounds({center,major:[radius,0],ratio:1,start,sweep:arc?Math.abs(arc.sweep):2*Math.PI});
+ }
+ for(const ellipse of layout.ellipses??[])conicBounds(ellipse);
  if(!Number.isFinite(min[0])){min[0]=min[1]=0;max[0]=layout.width;max[1]=layout.height;}
 
  // Header.
@@ -248,8 +263,8 @@ export function drawingDxfBytes(layout:DrawingLayout,version:DxfVersion='R2000')
  pair(0,'SECTION');pair(2,'ENTITIES');
  owner=owners.model;
  for(const path of layout.paths)if(path.points.length>1&&!inBlocks.paths.has(path))polyline(layerOf(path.stroke),path.points,!!path.closed);
- for(const {center:[x,y],radius,arc,hidden,thin} of layout.circles){
-  const layer=hidden?layers.hidden:thin?extraLayers.thread:layers.visible;
+ for(const {center:[x,y],radius,arc,hidden,thin,centerline} of layout.circles){
+  const layer=centerline?layers.center:hidden?layers.hidden:thin?extraLayers.thread:layers.visible;
   if(!arc||Math.abs(arc.sweep)>=2*Math.PI-1e-12){entity('CIRCLE',layer,'AcDbCircle');point(x,y);pair(40,number(radius));continue;}
   // ARC runs counter-clockwise from 50 to 51.
   const [from,to]=arc.sweep>=0?[arc.start,arc.start+arc.sweep]:[arc.start+arc.sweep,arc.start];

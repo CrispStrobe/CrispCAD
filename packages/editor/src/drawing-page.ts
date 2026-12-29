@@ -14,7 +14,9 @@ export type DrawingPath = {points:SketchPoint[]; stroke:Stroke; closed?:boolean}
  * paper); `hidden` draws it dashed. */
 export type DrawingCircle = {center:SketchPoint; radius:number; arc?:{start:number; sweep:number}; hidden?:true;
  /** A thin continuous line (a cosmetic thread's 3/4 circle) instead of a visible outline. */
- thin?:true};
+ thin?:true;
+ /** A dash-dot circle for a bolt pattern or the location of a detail. */
+ centerline?:true};
 /** `angle`: degrees counter-clockwise on paper (vertical dimension text: 90). */
 export type DrawingText = {x:number; y:number; size:number; text:string; angle?:number};
 export type {DrawingEllipse};
@@ -47,10 +49,13 @@ export type DrawingLayout = {
  autoDimensions?:{placed:number;omitted:number;callouts:number}; assemblyEdges?:AssemblyDrawingEdge[]; assemblyCurves?:AssemblyDrawingCurve[];
  /** Dimensions drawn on the page, for DXF DIMENSION entities. */
  dimensions?:DrawingDimension[];
+ /** The three exact detail parent views, in top, front and right order. */
+ detailViews?:DrawingDetailView[];
  /** Exact assembly sheets: where named faces and edges are on paper, for attaching datums and tolerances. */
  gdt?:DrawingGdtPick;
 };
 /** The exact topology of the drawn bodies and how each view maps world millimetres to paper. */
+export type DrawingDetailView={left:number;bottom:number;width:number;height:number;origin:SketchPoint};
 export type DrawingGdtPick={topology:ExactNamedTopology[];origin:readonly number[];factor:number;views:{left:number;bottom:number}[]};
 
 /** Record a dimension drawn with `paths` and `texts` (already on the page). */

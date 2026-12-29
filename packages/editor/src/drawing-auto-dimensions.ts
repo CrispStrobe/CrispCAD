@@ -83,7 +83,7 @@ type Frame={left:number;bottom:number;width:number;height:number};
  * dimensions); the three views are known from `placements`.
  */
 export function addAutoDimensions(page:DrawingLayout,doc:CadDocument,projection:ExactAssemblyProjection,placements:Placement,factor:number,blocked:Box[],
- deferred:{labels:DrawingText[];notes:DrawingText[]}={labels:[],notes:[]}):AutoDimensionReport{
+ deferred:{labels:DrawingText[];notes:DrawingText[];centerMarks?:true}={labels:[],notes:[]}):AutoDimensionReport{
  const taken:Box[]=[...blocked.map(box=>grow(box,.8)),...page.texts.map(text=>({...grow(textBox(text),.6),text:true}))];
  // Lines drawn here that later texts must not cover (extension lines and leaders).
  const strokes:[SketchPoint,SketchPoint][]=[];
@@ -213,8 +213,10 @@ export function addAutoDimensions(page:DrawingLayout,doc:CadDocument,projection:
   }
   for(const c of centres){
    c.radii.sort((a,b)=>a-b);
-   const [x,y]=paper(view,...c.center),r=c.radii.at(-1)!*factor+2;
-   page.paths.push({stroke:'center',points:[[x-r,y],[x+r,y]]},{stroke:'center',points:[[x,y-r],[x,y+r]]});
+   if(!deferred.centerMarks){
+    const [x,y]=paper(view,...c.center),r=c.radii.at(-1)!*factor+2;
+    page.paths.push({stroke:'center',points:[[x-r,y],[x+r,y]]},{stroke:'center',points:[[x,y-r],[x,y+r]]});
+   }
   }
   // Positions from the view's left and bottom edges (the assembly's bounding box), shortest first.
   const xs=[...new Set(centres.map(c=>Number(c.center[0].toFixed(6))))].filter(x=>x>1e-6&&x<projection.views[view].width-1e-6).sort((a,b)=>a-b);

@@ -14,6 +14,8 @@ import {layoutDrawing} from '../packages/editor/src/drawing-layout.js';
 import type {DrawingLayout} from '../packages/editor/src/drawing-page.js';
 import {drawingDxfBytes} from '../packages/editor/src/drawing-dxf.js';
 import {drawingDwgBytes} from '../packages/editor/src/drawing-dwg.js';
+import {drawingSvg} from '../packages/editor/src/drawing-svg.js';
+import {exportDrawingPdf} from '../packages/editor/src/drawing-pdf.js';
 import {projectExactAssembly} from '../packages/editor/src/exact-drawing-projection.js';
 import type {ExactAssemblyProjection} from '../packages/editor/src/exact-drawing-projection.js';
 
@@ -155,4 +157,33 @@ it('writes arcs both ways round, part ellipses, hidden and thread circles and th
  expect(layer('ELLIPSE')).toEqual(['HIDDEN','VISIBLE']);
  const text=[...dwg.entities].find(e=>e.objectName==='TEXT') as unknown as {value:string;rotation:number;height:number};
  expect(text.value).toBe('Größe Ø10 ±0.1');expect(text.rotation).toBeCloseTo(Math.PI/2,9);expect(text.height).toBe(3.5);
+});
+
+it('keeps an exact clipped detail arc and native bolt circle through all four drawing exports',()=>{
+ const session=createCadSession();
+ session.add({kind:'box',size:[60,40,8]},{name:'Plate',transform:identityTransform()});
+ const runner=createCommandRunner(session);
+ for(const [x,y] of [[10,0],[0,10],[-10,0],[0,-10]])
+  runner.run(`hole clearance M5 through 8 at ${x},${y},4 axis 0,0,-1 in ${session.state.document.roots[0]}`);
+ const doc=session.state.document,projection=project(doc);
+ expect(projection.exact.meshBodies).toEqual([]);
+ const page=layoutDrawing(doc,{...exactSheet,hiddenLines:false,centerMarks:true,
+  detail:{view:0,center:[11,0],radius:3,magnification:3}},projection);
+ const radius=projection.holes[0][0].radius;
+ expect(page.circles.filter(circle=>circle.centerline).map(circle=>circle.radius)).toEqual([10,3]);
+ expect(page.circles).toContainEqual(expect.objectContaining({radius:expect.closeTo(radius*3,8),arc:expect.anything()}));
+ expect(page.texts.some(label=>label.text==='Detail A · 3:1')).toBe(true);
+ expect(page.texts.some(label=>label.text.startsWith('Isometric view'))).toBe(false);
+ const dwg=readDwg(drawingDwgBytes(page)),dxf=DxfReader.readFromStream(drawingDxfBytes(page,'R2000')) as unknown as Read;
+ expect(geometry(dwg)).toEqual(geometry(dxf));
+ for(const layout of [dwg,dxf]){
+  const entities=[...layout.entities];
+  expect(entities.filter(e=>e.objectName==='CIRCLE'&&e.layer?.name==='CENTER')).toHaveLength(2);
+  expect(entities.some(e=>e.objectName==='ARC'&&e.layer?.name==='VISIBLE')).toBe(true);
+ }
+ const svg=drawingSvg(page,'Plate');
+ expect(svg.match(/<circle class="centerline"/g)).toHaveLength(2);
+ expect(svg).toContain('Detail A · 3:1');
+ const pdf=new TextDecoder().decode(exportDrawingPdf(page,'Plate').bytes);
+ expect(pdf.match(/\[3.5 0.9 0.7 0.9\] 0 d/g)).toHaveLength(2);
 });

@@ -21,11 +21,11 @@ const extraStrokes:Partial<Record<DrawingPath['stroke'],{width:number;dash?:stri
 /** The SVG text of one sheet (paper coordinates are y-up; SVG's are y-down). */
 export function drawingSvg(layout:DrawingLayout,title:string){
  const h=layout.height,y=(v:number)=>number(h-v),groups=new Map<string,string[]>();
- const add=(stroke:DrawingPath['stroke'],d:string)=>{const l=groups.get(stroke);if(l)l.push(d);else groups.set(stroke,[d]);};
+ const add=(stroke:DrawingPath['stroke']|'centerline',d:string)=>{const l=groups.get(stroke);if(l)l.push(d);else groups.set(stroke,[d]);};
  for(const {points,stroke,closed} of layout.paths)add(stroke,points.map(([px,py],i)=>(i?'L':'M')+number(px)+' '+y(py)).join(' ')+(closed?' Z':''));
  const circles:string[]=[];
- for(const {center:[cx,cy],radius,arc,hidden,thin} of layout.circles){
-  const kind=hidden?'hidden':thin?'thread':'visible';
+ for(const {center:[cx,cy],radius,arc,hidden,thin,centerline} of layout.circles){
+  const kind=centerline?'centerline':hidden?'hidden':thin?'thread':'visible';
   if(!arc){circles.push(`<circle class="${kind}" cx="${number(cx)}" cy="${y(cy)}" r="${number(radius)}"/>`);continue;}
   const at=(a:number)=>number(cx+radius*Math.cos(a))+' '+y(cy+radius*Math.sin(a));
   add(kind,'M'+at(arc.start)+' A'+number(radius)+' '+number(radius)+' 0 '+(Math.abs(arc.sweep)>Math.PI?1:0)+' '+(arc.sweep>0?0:1)+' '+at(arc.start+arc.sweep));
@@ -37,7 +37,7 @@ export function drawingSvg(layout:DrawingLayout,title:string){
   add(ellipse.hidden?'hidden':'visible','M'+at(ellipse.start)+(full?arc(ellipse.start+Math.PI,0)+arc(ellipse.start,0):arc(ellipse.start+ellipse.sweep,ellipse.sweep>Math.PI?1:0)));
  }
  const used=new Set<string>([...groups.keys(),...(circles.some(circle=>circle.includes('class="thread"'))?['thread']:[])]);
- const styled={...strokes,...Object.fromEntries(Object.entries(extraStrokes).filter(([name])=>used.has(name)))};
+ const styled={...strokes,...(layout.circles.some(circle=>circle.centerline)?{centerline:{width:.14,dash:'3.5 .9 .7 .9'}}:{}),...Object.fromEntries(Object.entries(extraStrokes).filter(([name])=>used.has(name)))};
  const style=Object.entries(styled).map(([name,stroke])=>`.${name}{fill:none;stroke:#000;stroke-width:${stroke!.width};stroke-linecap:round;stroke-linejoin:round${stroke!.dash?`;stroke-dasharray:${stroke!.dash}`:''}}`).join('');
  const texts=layout.texts.map(({x,y:ty,size,text,angle})=>`<text x="${number(x)}" y="${y(ty)}" font-size="${number(size)}"${angle?` transform="rotate(${number(-angle)} ${number(x)} ${y(ty)})"`:''}>${escape(text)}</text>`);
  return [

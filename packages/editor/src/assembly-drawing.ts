@@ -10,6 +10,8 @@ import {addAssemblySection} from './assembly-section-view.js';
 import type {DrawnAssemblySection} from './assembly-section-view.js';
 import {addExactAssemblyLines,exactProjection} from './exact-drawing-layout.js';
 import {addAutoDimensions} from './drawing-auto-dimensions.js';
+import {addDrawingDetail} from './drawing-detail.js';
+import {addDrawingHoleCenters} from './drawing-hole-centers.js';
 import {addDrawingGdt} from './drawing-gdt.js';
 import {addThreadSymbols} from './drawing-threads.js';
 import type {Box as PaperBox} from './drawing-auto-dimensions.js';
@@ -239,7 +241,24 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
  }
  // Lines from the exact B-rep: curves, true arcs, the isometric view and the notes.
  const exact=exactProjection(projection);
- const added=exact?addExactAssemblyLines(page,sheet,exact,placements,factor,{x:rightX,y:topY,free:!cut}):undefined,arcs=added?.arcs;
+ if((sheet.centerMarks||sheet.detail)&&(!exact||!sheet.exactEdges))throw new Error(t('Center marks and detail views require Exact edges (B-rep).'));
+ if(sheet.detail&&sheet.section)throw new Error(t('A detail view uses the section view’s space. Turn off the section or the detail view.'));
+ const added=exact?addExactAssemblyLines(page,sheet,exact,placements,factor,{x:rightX,y:topY,free:!cut&&!sheet.detail}):undefined,arcs=added?.arcs;
+ const detailBoxes:PaperBox[]=[];
+ if(exact){
+  const detailViews=placements.map(([view,left,bottom],index)=>{
+   const {horizontal,vertical}=drawingViews[index],{origin}=projection;
+   const lowerLeft:SketchPoint=[origin[horizontal],origin[vertical]];
+   if(sheet.centerMarks)addDrawingHoleCenters(page,exact.holes[index],left,bottom,factor);
+   return {left,bottom,width:view.width*factor,height:view.height*factor,origin:lowerLeft};
+  });
+  page.detailViews=detailViews;
+  if(sheet.detail){
+   const index=sheet.detail.view;
+   detailBoxes.push(...addDrawingDetail(page,sheet.detail,detailViews[index],exact.lines[index],projection.views[index].segments,
+    sheet.hiddenLines,rightX,topY,sheet.scale));
+  }
+ }
  if(cut){
   const key=assemblyCutKey(cut);
   const section=projection.sections?.find(item=>assemblyCutKey(item.cut)===key);
@@ -276,7 +295,7 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
  if(exact&&sheet.autoDimensions){
   // Automatic dimensions keep clear of the views, the isometric and section views, the cutting
   // line, saved dimensions and every text already on the sheet.
-  const blocked:PaperBox[]=[];
+  const blocked:PaperBox[]=[...detailBoxes];
   if(added?.iso)blocked.push(added.iso);
   if(cut)blocked.push({l:rightX,b:topY,r:rightX+(cut.axis===0?top.height:top.width)*factor,t:topY+front.height*factor});
   for(const path of page.paths)if(path.stroke==='cut'||path.stroke==='annotation'||path.stroke==='dimension'){
@@ -286,7 +305,7 @@ export function layoutAssemblyDrawing(doc:CadDocument,sheet:DrawingInputs,projec
   // View labels and notes move out of the dimensions' way: placed after them.
   const deferred=new Set<DrawingText>([...labels,...added!.notes]);
   page.texts=page.texts.filter(text=>!deferred.has(text));
-  page.autoDimensions=addAutoDimensions(page,doc,exact,placements,factor,blocked,{labels,notes:added!.notes});
+  page.autoDimensions=addAutoDimensions(page,doc,exact,placements,factor,blocked,{labels,notes:added!.notes,centerMarks:sheet.centerMarks});
  }
  return page;
 }

@@ -350,7 +350,7 @@ Check **Exact edges (B-rep)** in an assembly drawing to take its lines from the 
 instead of the display meshes. The exact kernel loads then, not before. Holes and other circular
 edges seen face-on are true circles and arcs of their exact radius, cylinder and sphere outlines
 lie on the exact surface, and hidden lines are clipped at exact positions for planar parts. The
-sheet adds an isometric view in its top-right corner when no section uses it, and notes with the
+sheet adds an isometric view in its top-right corner when the section and detail view are off, and notes with the
 exact overall size and the holes grouped by diameter. Model edge and curve dimensions measure the
 exact edges and keep working when the option is switched off again.
 
@@ -367,6 +367,20 @@ arcs. Standard holes get callouts in ISO 129 order, for example `4× M5 clearanc
 `M5 counterbore Ø5.5 thru` with `c'bore Ø10 × 5.4 deep`. Each dimension goes where it overlaps
 nothing else on the sheet; what finds no room is left off and counted in the notes. Values are
 millimetres without a unit, as the frame states.
+
+**Detail views and center marks.** On an exact assembly sheet, open **Detail view and center
+marks**. **Center marks and bolt circles** marks visible end-on holes once at each center.
+A complete group of at least four equally spaced holes of the same visible radius on one body
+also gets a dash-dot bolt circle. A group with irregular spacing gets individual marks.
+
+In **Show detail view**, choose top, front or right and pick the center in that view, or enter its
+world coordinates in millimetres. Set the crop radius and magnification (2×, 3× or 4× relative to
+the sheet scale). The parent view marks the crop with A. Detail A uses the isometric corner and
+shows the actual detail scale. Clear the section to use that corner. The detail clips the projected
+lines, arcs and ellipses to the circle and respects **Show hidden lines**. If the crop misses the edges
+or does not fit, the editor keeps the parent preview available for adjustment. Save to retain both
+options (document version 120). PDF, SVG, DXF and DWG include the detail and center marks on the views
+page. DXF and DWG keep the bolt circle as a CIRCLE on the CENTER layer.
 
 **Sections from exact cut faces.** A section of an exact sheet, with or without jogs, is cut from
 the exact B-rep: hole walls are lines at their exact positions, a hole cut obliquely is an ellipse,
@@ -385,15 +399,14 @@ polylines, circles, arcs, ellipses, text, and each dimension as a DIMENSION enti
 text are its own block; the sheet's dimension style scales measured lengths by 1 / sheet scale, so a
 dimension measured again shows model millimetres. No independent MIT/BSD DWG reader is known, so
 the tests read the file back through acad-ts and compare it with the DXF export of the same sheet:
-the same entity kinds and counts, the same geometry, the same dimension blocks. The MCP tool and the
-command line do not write DWG.
+the same entity kinds and counts, the same geometry, the same dimension blocks.
 
 **Saved with the sheet.** An assembly sheet saved with exact edges keeps that choice and its
 automatic dimensions (document version 48), and **Export drawing set (PDF)** draws each sheet the
 way it was saved. A sheet saved without exact edges is unchanged.
 
 **MCP and command line.** The MCP tool `cad_drawing` renders a saved sheet (or a default A4
-assembly sheet) as PDF, SVG or DXF, and `node apps/cli/crispcad.mjs drawing project.bcad out.dxf`
+assembly sheet) as PDF, SVG, DXF or DWG, and `node apps/cli/crispcad.mjs drawing project.bcad out.dxf`
 writes one; `--mesh`, `--no-dimensions`, `--scale`, `--sheet` and `--dxf r12` change it.
 
 **Datums and tolerances by command.** On a saved exact sheet, the terminal commands `datum` and

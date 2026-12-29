@@ -1,0 +1,23 @@
+// SPDX-License-Identifier: BSD-3-Clause
+export const messages:Record<string,string>={
+ 'Detail view and center marks':'Detailansicht und Mittelkreuze',
+ 'Center marks and bolt circles':'Mittelkreuze und Lochkreise',
+ 'Show detail view':'Detailansicht anzeigen',
+ 'Detail view replaces the isometric view.':'Die Detailansicht ersetzt die isometrische Ansicht.',
+ 'Turn off the section to use a detail view.':'Schalte den Schnitt aus, um eine Detailansicht zu verwenden.',
+ 'Turn on Exact edges (B-rep) to use detail views and center marks.':'Schalte exakte Kanten (B-rep) ein, um Detailansichten und Mittelkreuze zu verwenden.',
+ 'Turn on Exact edges (B-rep) or clear the detail view and center marks.':'Schalte exakte Kanten (B-rep) ein oder deaktiviere die Detailansicht und die Mittelkreuze.',
+ 'Clear the detail view or the section. Both use the same corner of the sheet.':'Deaktiviere die Detailansicht oder den Schnitt. Beide belegen dieselbe Ecke des Blatts.',
+ 'Top (X, Y)':'Oben (X, Y)',
+ 'Front (X, Z)':'Vorne (X, Z)',
+ 'Right (Y, Z)':'Rechts (Y, Z)',
+ 'Detail source view':'Ausgangsansicht für das Detail',
+ 'Detail center X (mm)':'Detailmittelpunkt X (mm)',
+ 'Detail center Y (mm)':'Detailmittelpunkt Y (mm)',
+ 'Detail center Z (mm)':'Detailmittelpunkt Z (mm)',
+ 'Detail radius (mm)':'Detailradius (mm)',
+ 'Detail magnification':'Detailvergrößerung',
+ 'Pick detail center':'Detailmittelpunkt wählen',
+ 'Enter the detail center and a radius of at least 0.01 mm.':'Gib den Detailmittelpunkt und einen Radius von mindestens 0,01 mm ein.',
+ 'Click or tap inside the selected view to choose the detail center.':'Klicke oder tippe in die gewählte Ansicht, um den Detailmittelpunkt festzulegen.',
+};

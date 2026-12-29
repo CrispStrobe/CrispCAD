@@ -4,6 +4,7 @@ import type {CadSession,DrawingAnnotation,DrawingDimensionKind,DrawingInputs,Dra
 import type {AssemblyProjection} from './assembly-drawing.js';
 import type {CadFile} from './index.js';
 import {mountAssemblyEdgeControls} from './assembly-edge-controls.js';
+import {mountDrawingDetailControls} from './drawing-detail-controls.js';
 import {mountDrawingGdtControls} from './drawing-gdt-controls.js';
 import {mountDrawingSetControls} from './drawing-set-controls.js';
 import {layoutDrawingPages} from './drawing-layout.js';
@@ -46,17 +47,17 @@ function previewDrawing(layout:DrawingLayout,assembly:boolean) {
   }else addPath(stroke,d);
  }
  for(const [stroke,paths] of projected)addPath(stroke,paths.join(' '));
- for(const {center:[x,y],radius,arc,hidden,thin} of layout.circles){
+ for(const {center:[x,y],radius,arc,hidden,thin,centerline} of layout.circles){
   if(arc){
    // An arc of an exact edge: counter-clockwise on paper, so clockwise in the flipped SVG.
    const at=(a:number)=>(x+radius*Math.cos(a))+' '+(layout.height-y-radius*Math.sin(a));
    const end=arc.start+arc.sweep,large=Math.abs(arc.sweep)>Math.PI?1:0,sweepFlag=arc.sweep>0?0:1;
-   addPath(hidden?'hidden':thin?'thread':'visible','M '+at(arc.start)+' A '+radius+' '+radius+' 0 '+large+' '+sweepFlag+' '+at(end));
+   addPath(centerline?'centerline':hidden?'hidden':thin?'thread':'visible','M '+at(arc.start)+' A '+radius+' '+radius+' 0 '+large+' '+sweepFlag+' '+at(end));
    continue;
   }
   const circle=document.createElementNS(ns,'circle');
   circle.setAttribute('cx',String(x));circle.setAttribute('cy',String(layout.height-y));circle.setAttribute('r',String(radius));
-  circle.setAttribute('class',hidden?'drawing-hidden':'drawing-visible');svg.append(circle);
+  circle.setAttribute('class',centerline?'drawing-centerline':hidden?'drawing-hidden':thin?'drawing-thread':'drawing-visible');svg.append(circle);
  }
  for(const ellipse of layout.ellipses??[]){
   const {rx,ry,rotation,point}=svgEllipseArc(ellipse,layout.height);
@@ -210,6 +211,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      render();at.focus();
     };
    }
+   const detailControls=assembly?mountDrawingDetailControls(form,saved,exactInput,section,label):undefined;
    const annotations=structuredClone(saved?.annotations??[]),edgeDimensions=structuredClone(saved?.edgeDimensions??[]);
    const dimensionSets=structuredClone(saved?.dimensionSets??[]);
    const curveDimensions=structuredClone(saved?.curveDimensions??[]),distanceDimensions=structuredClone(saved?.distanceDimensions??[]);
@@ -324,7 +326,7 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
      const exactChoice=exactInput.checked?{exactEdges:true as const,...(autoInput.checked?{autoDimensions:true as const}:{})}:{};
      if((datums.length||tolerances.length)&&!exactInput.checked)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
      const gdt={...(datums.length?{datums}:{}),...(tolerances.length?{tolerances}:{})};
-     return {...settings,source:{kind:'assembly'},...cuttingPlane,...(partsList.checked?{partsList:true}:{}),...(bendTable.checked?{bendTable:true as const}:{}),...(holeTable.checked?{holeTable:true as const}:{}),...exactChoice,...(explodeSelect.value?{explode:{view:explodeSelect.value,factor:1}}:{}),
+     return {...settings,source:{kind:'assembly'},...cuttingPlane,...(partsList.checked?{partsList:true}:{}),...(bendTable.checked?{bendTable:true as const}:{}),...(holeTable.checked?{holeTable:true as const}:{}),...exactChoice,...detailControls?.read(),...(explodeSelect.value?{explode:{view:explodeSelect.value,factor:1}}:{}),
       ...(edgeDimensions.length?{edgeDimensions}:{}),...(curveDimensions.length?{curveDimensions}:{}),...(distanceDimensions.length?{distanceDimensions}:{}),...gdt};
     }
     const ref=drawingSourceFor(current,source.value);
@@ -338,12 +340,16 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     preview.replaceChildren();
     if(page)preview.append(previewDrawing(page,assembly&&index===0));
    };
-   previewPage.onchange=()=>{edgeControls?.reset();gdtControls?.reset();showPreview();edgeControls?.refresh();gdtControls?.refresh();};
+   previewPage.onchange=()=>{stopDetailPick();edgeControls?.reset();gdtControls?.reset();showPreview();edgeControls?.refresh();gdtControls?.refresh();};
    let picking=false,editing:string|undefined;
    const setPicking=(active:boolean)=>{
     picking=active;
     preview.classList.toggle('picking',active);
     pick.setAttribute('aria-pressed',String(active));
+   };
+   const stopDetailPick=()=>{
+    detailControls?.pick.setAttribute('aria-pressed','false');
+    preview.classList.remove('picking-detail');
    };
    const singleAnchor=()=>['diameter','radius','arc-length'].includes(kind.value);
    const highlightAnchors=()=>{
@@ -409,7 +415,9 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     highlightAnchors();
    };
    const render=()=>{
-    edgeControls?.reset();gdtControls?.reset();
+    edgeControls?.reset();gdtControls?.reset();stopDetailPick();
+    detailControls?.sync();
+    if(detailControls)detailControls.pick.disabled=true;
     axis.parentElement!.hidden=position.parentElement!.hidden=!section.checked;
     offset.parentElement!.hidden=!section.checked;
     secondPosition.parentElement!.hidden=jogAt.parentElement!.hidden=jogHint.hidden=!section.checked||!offset.checked;
@@ -428,7 +436,15 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
       section.disabled=false;
       if(centerAutomatically&&!draft.section)centerCut();
      }
-     pages=layoutDrawingPages(current,draft,projection);
+     let detailError:string|undefined;
+     try{pages=layoutDrawingPages(current,draft,projection);}
+     catch(error){
+      if(!draft.detail)throw error;
+      // Keep the parent views available for picking a replacement crop while Save is disabled.
+      const {detail,...parent}=draft;
+      pages=layoutDrawingPages(current,parent,projection);
+      detailError=error instanceof Error?error.message:String(error);
+     }
      layout=pages[0];
      if(assembly){
       const selection=Number(previewPage.value);
@@ -439,11 +455,12 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
       previewPage.disabled=false;
      }
      showPreview();
+     if(detailControls)detailControls.pick.disabled=!detailControls.canPick(layout);
      edgeControls?.refresh();gdtControls?.refresh();
-     save.disabled=false;
-     pdf.disabled=svgButton.disabled=dxfButton.disabled=dwgButton.disabled=!!layout.annotationIssues.length;
-     status.textContent=layout.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):
-      layout.annotationNames?t('Check the marked entries: they were saved in an older version with face numbers that can change.'):layout.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'';
+     save.disabled=detailError!==undefined;
+     pdf.disabled=svgButton.disabled=dxfButton.disabled=dwgButton.disabled=save.disabled||!!layout.annotationIssues.length;
+     status.textContent=detailError??(layout.annotationIssues.length?t('Repair or remove unavailable drawing dimensions before exporting.'):
+      layout.annotationNames?t('Check the marked entries: they were saved in an older version with face numbers that can change.'):layout.annotationWarnings?.length?t('Check the marked dimensions: the body has changed, and their edges are known only by their end points.'):'');
      gdtControls?.refresh();gdtControls?.startPending();
     };
     const report=(error:unknown)=>{status.textContent=error instanceof Error?error.message:String(error);};
@@ -489,6 +506,33 @@ export function mountDrawingPanel(parent:HTMLElement,session:CadSession,projectA
     if(picking)status.textContent=t('Click or tap the sheet to choose the dimension position.');
     else render();
    };
+   if(detailControls){
+    detailControls.bind(()=>layout,render);
+    const prompt=t('Click or tap inside the selected view to choose the detail center.');
+    detailControls.pick.onclick=()=>{
+     if(preview.classList.contains('picking-detail')){stopDetailPick();status.textContent='';return;}
+     edgeControls?.reset();gdtControls?.reset();
+     previewPage.value='0';showPreview();
+     preview.classList.add('picking-detail');
+     detailControls.pick.setAttribute('aria-pressed','true');
+     status.textContent=prompt;
+     preview.scrollIntoView({block:'nearest'});
+    };
+    form.addEventListener('focusin',event=>{
+     if(event.target!==detailControls.pick&&preview.classList.contains('picking-detail')){
+      stopDetailPick();status.textContent='';
+     }
+    });
+    preview.addEventListener('pointerup',event=>{
+     if(!preview.classList.contains('picking-detail')||!layout||event.button!==0)return;
+     const matrix=preview.querySelector('svg')?.getScreenCTM();
+     if(!matrix)return;
+     event.stopImmediatePropagation();
+     const point=new DOMPoint(event.clientX,event.clientY).matrixTransform(matrix.inverse());
+     if(detailControls.pickAt(point.x,layout.height-point.y,layout))render();
+     else status.textContent=prompt;
+    },true);
+   }
    preview.onpointerup=event=>{
     if(!(picking||setControls?.picking)||!layout||event.button!==0)return;
     const matrix=preview.querySelector('svg')?.getScreenCTM();

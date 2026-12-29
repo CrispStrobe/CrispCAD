@@ -75,8 +75,8 @@ export function drawingDwgBytes(layout:DrawingLayout):ArrayBuffer{
   return entity;
  };
  for(const p of layout.paths)if(!inBlocks.paths.has(p)){const entity=path(p);if(entity)modelSpace.entities.add(entity);}
- for(const {center,radius,arc,hidden,thin} of layout.circles){
-  const layer=hidden?layerOf(layers.hidden):thin?layerOf(extraLayers.thread):layerOf(layers.visible);
+ for(const {center,radius,arc,hidden,thin,centerline} of layout.circles){
+  const layer=centerline?layerOf(layers.center):hidden?layerOf(layers.hidden):thin?layerOf(extraLayers.thread):layerOf(layers.visible);
   if(!arc||Math.abs(arc.sweep)>=2*Math.PI-1e-12){const circle=new Circle();circle.center=xyz(center);circle.radius=radius;circle.layer=layer;modelSpace.entities.add(circle);continue;}
   // ARC runs counter-clockwise from its start to its end angle.
   const [from,to]=arc.sweep>=0?[arc.start,arc.start+arc.sweep]:[arc.start+arc.sweep,arc.start];

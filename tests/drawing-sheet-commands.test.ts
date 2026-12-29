@@ -202,6 +202,12 @@ it('creates and edits a sheet through the MCP tool and the CLI',async()=>{
   expect(Buffer.from(svg.base64,'base64').toString()).toContain('<svg');
   ({revision}=await mcp.call('cad_get_model'));
   await expect(mcp.call('cad_drawing_sheet',{action:'new',source:'assembly',scale:'5:1',expectedRevision:revision})).rejects.toThrow('does not fit on A4');
+  const detail=await mcp.call('cad_drawing_sheet',{action:'set',sheet:'Plate',section:'off',exact:true,centerMarks:true,
+   detailView:'top',detailCenter:[-35,0],detailRadius:6,detailMagnification:3,expectedRevision:revision});
+  expect(detail.results[0].invocation).toContain('center-marks on detail top -35,0 6 3');
+  const cropped=await mcp.call('cad_drawing',{format:'svg',sheet:'Plate'});
+  expect(Buffer.from(cropped.base64,'base64').toString()).toContain('Detail A · 3:2');
+
  }finally{await mcp.dispose();}
  const cli=(...args:string[])=>promisify(execFile)(process.execPath,[resolve('apps/cli/crispcad.mjs'),...args]);
  const result=JSON.parse((await cli('run',path,'drawing new Bracket id part1')).stdout);
@@ -282,3 +288,21 @@ it('adds ordinate and baseline dimension sets as the dialog does (document versi
  expect((await cli('--help')).stdout).toContain('ordinate|baseline x|y <origin> <anchor>… at X,Y');
  expect((await cli('--locale','de','--help')).stdout).toContain('ordinate|baseline x|y <Ursprung> <Bezugspunkt>… at X,Y');
 },300_000);
+
+it('replays exact detail and center-mark settings and refuses incompatible edits',async()=>{
+ const {session}=model(),cmd=runner(session);
+ // The circular crop reaches the top view's outer edge.
+ const result=await cmd.runAsync('drawing new assembly title Plate exact on auto-dimensions off center-marks on detail top -35,0 6 2');
+ expect(only(session)).toMatchObject({centerMarks:true,detail:{view:0,center:[-35,0],radius:6,magnification:2}});
+ expect(session.state.document.version).toBe(120);
+ const replay=model().session;
+ await runner(replay).runAsync(result.invocation);
+ expect(only(replay)).toEqual(only(session));
+ expect(()=>validateDocument({...session.state.document,version:119})).toThrow('Invalid drawing sheets');
+ await expect(cmd.runAsync('drawing set Plate exact off')).rejects.toThrow('require Exact edges');
+ await expect(cmd.runAsync('drawing set Plate section x 0')).rejects.toThrow('section view');
+ expect(only(session)).toEqual(only(replay));
+ await cmd.runAsync('drawing set Plate detail off center-marks off exact off');
+ expect(only(session).detail).toBeUndefined();
+ expect(only(session).centerMarks).toBeUndefined();
+});

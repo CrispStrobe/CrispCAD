@@ -21,6 +21,7 @@
 // Options: title "T", scale 1:2, hidden on|off, zones on|off, number|revision|drawn-by "text"|none,
 // section x|y <mm> [jog <at> <mm>]… | section off, source <body> (part sheets), and on assembly
 // sheets parts-list on|off, exact on|off, auto-dimensions on|off, explode "view"|off.
+// Exact sheets: center-marks on|off, detail top|front|right U,V <radius> <2|3|4> | detail off.
 //
 // The saved sheet is built the way the dialog's Save builds it (the same fields, never others, the
 // same defaults for a new sheet) and saved with session.saveDrawingSheet, so the document version
@@ -34,10 +35,10 @@ import type {CadSession} from './session.js';
 import type {CadDocument} from './document.js';
 import {bodyShapeKey,newId} from './document.js';
 import {assemblySectionJogLimit,drawingAnnotationLimit,drawingAssemblyAvailable,drawingDimensionSetAnchorLimit,drawingDimensionSetKinds,drawingDimensionSetLimit,drawingScales,drawingSourceFor,drawingTitleBlockLimits,
- isAssemblyCircleSource,isAssemblyDrawingSource,resolveDrawingSource,validDrawingPosition} from './drawing-sheet.js';
+ isAssemblyCircleSource,isAssemblyDrawingSource,resolveDrawingSource,validDrawingDetail,validDrawingPosition} from './drawing-sheet.js';
 import {anchorWithBodyId,drawingAnchorListLimit,drawingAnchorListMaximum,drawingCurveSourceId,drawingDistanceAnchorId,drawingEdgeAnchorId,drawingViewWords,filterDrawingAnchors,findDrawingAssemblyAnchor} from './drawing-assembly-anchors.js';
 import type {DrawingAnchorFilter,DrawingAssemblyAnchor,DrawingViewIndex} from './drawing-assembly-anchors.js';
-import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,EdgeIdentity,DrawingAnnotation,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
+import type {AssemblyCurveDimension,AssemblyDistanceDimension,AssemblyEdgeDimension,EdgeIdentity,DrawingAnnotation,DrawingDetail,DrawingDimensionKind,DrawingDimensionSet,DrawingDimensionSetKind,DrawingInputs,DrawingScale,DrawingSectionJog,DrawingSheet,DrawingTitleBlock} from './drawing-sheet.js';
 import type {FeatureScalar} from './features.js';
 import type {DrawingGdtCommand,DrawingGdtHost} from './drawing-gdt-commands.js';
 
@@ -70,7 +71,7 @@ interface SheetForm {
  titleBlock:DrawingTitleBlock;
  section?:{axis:'u'|'v';position:FeatureScalar;jogs:DrawingSectionJog[]};
  assembly:boolean; featureId?:string;
- partsList:boolean; bendTable:boolean; holeTable:boolean; exact:boolean; auto:boolean; explode?:{view:string;factor:number};
+ partsList:boolean; bendTable:boolean; holeTable:boolean; exact:boolean; auto:boolean; centerMarks:boolean; detail?:DrawingDetail; explode?:{view:string;factor:number};
  annotations:DrawingAnnotation[]; dimensionSets:DrawingDimensionSet[];
  edges:AssemblyEdgeDimension[]; curves:AssemblyCurveDimension[]; distances:AssemblyDistanceDimension[];
  rest:Pick<DrawingInputs,'datums'|'tolerances'>;
@@ -81,7 +82,7 @@ function formOf(sheet:DrawingSheet):SheetForm{
  return {title:sheet.title,scale:sheet.scale,hiddenLines:sheet.hiddenLines,zones:!!sheet.zones,titleBlock:{...sheet.titleBlock},
   ...(section?{section:{axis:section.axis,position:section.position,jogs:section.jog?[section.jog,...section.additionalJogs??[]]:[]}}:{}),
   assembly:isAssemblyDrawingSource(sheet.source),...(isAssemblyDrawingSource(sheet.source)?{}:{featureId:sheet.source.featureId}),
-  partsList:!!sheet.partsList,bendTable:!!sheet.bendTable,holeTable:!!sheet.holeTable,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,...(sheet.explode?{explode:{...sheet.explode}}:{}),
+  partsList:!!sheet.partsList,bendTable:!!sheet.bendTable,holeTable:!!sheet.holeTable,exact:!!sheet.exactEdges,auto:!!sheet.autoDimensions,centerMarks:!!sheet.centerMarks,...(sheet.detail?{detail:structuredClone(sheet.detail)}:{}),...(sheet.explode?{explode:{...sheet.explode}}:{}),
   annotations:structuredClone(sheet.annotations??[]),dimensionSets:structuredClone(sheet.dimensionSets??[]),
   edges:structuredClone(sheet.edgeDimensions??[]),curves:structuredClone(sheet.curveDimensions??[]),distances:structuredClone(sheet.distanceDimensions??[]),
   rest:structuredClone({datums:sheet.datums,tolerances:sheet.tolerances})};
@@ -102,7 +103,9 @@ function inputsOf(doc:CadDocument,form:SheetForm):DrawingInputs{
   if(!drawingAssemblyAvailable(doc))throw new Error(t('Add a solid body to draw the assembly.'));
   const exactChoice=form.exact?{exactEdges:true as const,...(form.auto?{autoDimensions:true as const}:{})}:{};
   if((datums?.length||tolerances?.length)&&!form.exact)throw new Error(t('Datums and tolerances attach to exact faces and edges. Turn on Exact edges (B-rep), or remove them.'));
-  return {...settings,source:{kind:'assembly'},...cuttingPlane,...(form.partsList?{partsList:true}:{}),...(form.bendTable?{bendTable:true as const}:{}),...(form.holeTable?{holeTable:true as const}:{}),...exactChoice,
+  if((form.centerMarks||form.detail)&&!form.exact)throw new Error(t('Center marks and detail views require Exact edges (B-rep).'));
+  if(form.detail&&form.section)throw new Error(t('A detail view uses the section view’s space. Turn off the section or the detail view.'));
+  return {...settings,source:{kind:'assembly'},...cuttingPlane,...(form.centerMarks?{centerMarks:true as const}:{}),...(form.detail?{detail:form.detail}:{}),...(form.partsList?{partsList:true}:{}),...(form.bendTable?{bendTable:true as const}:{}),...(form.holeTable?{holeTable:true as const}:{}),...exactChoice,
    ...(form.explode?{explode:{view:form.explode.view,factor:form.explode.factor}}:{}),
    ...(edges.length?{edgeDimensions:edges}:{}),...(curves.length?{curveDimensions:curves}:{}),...(distances.length?{distanceDimensions:distances}:{}),
    ...(datums?.length?{datums}:{}),...(tolerances?.length?{tolerances}:{})};
@@ -161,6 +164,11 @@ function describeSheet(doc:CadDocument,sheet:DrawingSheet):string[]{
  if(assembly){
   lines.push(`  ${t('Exact edges (B-rep)')} ${onOff(!!sheet.exactEdges)} · ${t('Automatic dimensions')} ${onOff(!!sheet.autoDimensions)} · ${t('Include parts list')} ${onOff(!!sheet.partsList)} · ${t('Bend table')} ${onOff(!!sheet.bendTable)} · ${t('Hole table')} ${onOff(!!sheet.holeTable)}`+
    (sheet.explode?` · ${t('Exploded view')} ${doc.assembly?.views?.find(view=>view.id===sheet.explode!.view)?.name??sheet.explode.view}`:''));
+  lines.push('  '+t('Center marks and bolt circles')+' '+onOff(!!sheet.centerMarks));
+  if(sheet.detail){
+   const {view,center,radius,magnification}=sheet.detail;
+   lines.push('  '+t('Detail view')+' · '+drawingViewWords[view]+' '+center.map(num).join(',')+' '+num(radius)+' '+magnification+'×');
+  }
   for(const [i,item] of assemblyDimensions(sheet).entries())lines.push(`  ${t`Dimension ${i+1}`} · ${item.text} ${t('at')} ${num(item.at[0])},${num(item.at[1])}  ${item.id}`);
   if(sheet.datums?.length||sheet.tolerances?.length)lines.push('  '+t`${sheet.datums?.length??0} datums, ${sheet.tolerances?.length??0} tolerances`);
  }
@@ -246,6 +254,20 @@ function applyOptions(doc:CadDocument,form:SheetForm,tokens:readonly CommandToke
    assemblyOnly(word);form.bendTable=flag(next,word);canonical.push(word,form.bendTable?'on':'off');take(2);
   }else if(word==='hole-table'){
    assemblyOnly(word);form.holeTable=flag(next,word);canonical.push(word,form.holeTable?'on':'off');take(2);
+  }else if(word==='center-marks'){
+   assemblyOnly(word);form.centerMarks=flag(next,word);canonical.push(word,form.centerMarks?'on':'off');take(2);
+  }else if(word==='detail'){
+   assemblyOnly(word);
+   if(!next?.quoted&&next?.value.toLowerCase()==='off'){delete form.detail;canonical.push(word,'off');take(2);continue;}
+   const view=drawingViewWords.findIndex(value=>value===next?.value.toLowerCase());
+   const coordinates=tokens[i+2]?.value.split(',')??[];
+   const usage=()=>new Error(t('Use detail top|front|right U,V radius 2|3|4, or detail off.'));
+   const radiusWord=tokens[i+3]?.value,magnificationWord=tokens[i+4]?.value;
+   if(view<0||coordinates.length!==2||!radiusWord||!magnificationWord)throw usage();
+   const detail={view,center:coordinates.map(commandNumber),radius:commandNumber(radiusWord),magnification:commandNumber(magnificationWord)};
+   if(!validDrawingDetail(detail))throw usage();
+   form.detail=detail;
+   canonical.push(word,drawingViewWords[detail.view],detail.center.join(','),String(detail.radius),String(detail.magnification));take(5);
   }else if(word==='exact'){
    assemblyOnly(word);const on=flag(next,word);
    if(on&&!form.exact&&created&&!autoGiven)form.auto=true;
@@ -264,7 +286,7 @@ function applyOptions(doc:CadDocument,form:SheetForm,tokens:readonly CommandToke
    if(!/^[a-zA-Z0-9][a-zA-Z0-9_-]{0,95}$/.test(value)||['constructor','prototype','__proto__'].includes(value))throw new Error(t('A sheet id has letters, digits, - and _ only.'));
    if(doc.drawings?.some(sheet=>sheet.id===value))throw new Error(t`A drawing sheet with id ${value} exists.`);
    canonical.push('id',value);take(2);
-  }else throw new Error(t`Unknown drawing option ${token.value}. Options: title, scale, hidden, zones, number, revision, drawn-by, section, source, parts-list, bend-table, hole-table, exact, auto-dimensions, explode.`);
+  }else throw new Error(t`Unknown drawing option ${token.value}. Options: title, scale, hidden, zones, number, revision, drawn-by, section, source, parts-list, bend-table, hole-table, exact, auto-dimensions, center-marks, detail, explode.`);
  }
  if(form.auto&&!form.exact&&autoGiven)throw new Error(t('Automatic dimensions come from exact edges: add exact on.'));
  return canonical;
@@ -515,7 +537,7 @@ export function parseDrawingSheetCommand(session:CadSession,tail:string):Drawing
    const sketch=featureId?doc.sketches?.[drawingSourceFor(doc,featureId)!.sketchId]:undefined;
    // The dialog's defaults for a new sheet.
    form={title:(assembly?doc.title:sketch?.name??t('Drawing sheet')).trim().slice(0,80),scale:assembly?'1:2':'1:1',hiddenLines:true,zones:false,titleBlock:{},
-    assembly,...(featureId?{featureId}:{}),partsList:false,bendTable:false,holeTable:false,exact:false,auto:true,annotations:[],dimensionSets:[],edges:[],curves:[],distances:[],rest:{}};
+    assembly,...(featureId?{featureId}:{}),partsList:false,bendTable:false,holeTable:false,exact:false,auto:true,centerMarks:false,annotations:[],dimensionSets:[],edges:[],curves:[],distances:[],rest:{}};
    if(!form.title)form.title=t('Drawing sheet');
    canonicalHead=`drawing new ${assembly?'assembly':quote(featureId!)}`;
   }else{
