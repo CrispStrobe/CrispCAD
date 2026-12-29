@@ -372,7 +372,7 @@ const bridgeTyped:Record<string,Pick<CommandSpec,'usage'|'arguments'>>={
  duplicate:{usage:'duplicate [all|"name"|id ...]',arguments:[bodies]},
  drop:{usage:'drop [all|"name"|id ...]',arguments:[bodies]},
  mirror:{usage:'mirror ["name"|id] <yz|xz|xy> [offset]',arguments:[arg('target','bodies',{optional:true}),arg('plane','keyword',{values:['yz','xz','xy']}),arg('offset','number',{optional:true,min:-100000,max:100000})]},
- pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright]',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular','path']}),arg('axis','keyword',{values:['x','y','z']}),arg('count','number',{min:2,max:64}),arg('options','keyword',{optional:true,repeated:true})]},
+ pattern:{usage:'pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright]',arguments:[arg('target','bodies',{optional:true}),arg('mode','keyword',{values:['linear','circular','path']}),arg('axis','keyword',{values:['x','y','z']}),arg('count','number',{min:2,max:64}),arg('options','keyword',{optional:true,repeated:true})]},
  revolve:{usage:'revolve <sketch ID or "name"> [angle] [axis <offset>]',arguments:[arg('sketch','sketch'),arg('angle','number',{optional:true,min:-360,max:360}),arg('axis','keyword',{optional:true,values:['axis']})]},
 };
 /** Front-end toggles that open the surface they are typed into. */

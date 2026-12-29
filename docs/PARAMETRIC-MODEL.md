@@ -763,6 +763,17 @@ shape?:string;    // sheets without exact edges: 16 hex digits, the body's shape
 - A document reaches 58 only when a sheet that stores one of these is saved; Undo returns to the earlier
   version. Builds that predate 58 refuse such a document.
 
+**Version 115 adds grids to linear body patterns.** The optional fields
+`axis2`, `count2` and `spacing2` are stored together on `pattern`.
+The two axes must differ. Each count includes the original position on
+its axis, and their product may be at most 64. Both counts and both
+spacings can be formulas. Spacing can be negative along either axis.
+
+Grid faces keep their copy names as the first-axis count changes. The
+copy number is the zero-based row times 64 plus the zero-based column.
+The original row retains the same copy numbers as a one-axis pattern.
+Undo restores the earlier document and schema version.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

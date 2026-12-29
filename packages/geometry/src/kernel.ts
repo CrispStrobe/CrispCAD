@@ -544,11 +544,7 @@ function evaluateDocument(module: ManifoldToplevel, input: CadDocument, exactCyl
             copies.push(keep(source.transform([m[0],m[3],m[6],0,m[1],m[4],m[7],0,m[2],m[5],m[8],0,d[0],d[1],d[2],1])));
           }
         }else if(pattern.mode==='linear'){
-          for(let i=1;i<pattern.count;i++){
-            const delta:[number,number,number]=[0,0,0];
-            delta[pattern.axis]=i*pattern.spacing;
-            copies.push(keep(source.translate(delta)));
-          }
+          for(const {offset} of pattern.copies.slice(1))copies.push(keep(source.translate(offset)));
         }else{
           const step=pattern.sweep/(Math.abs(pattern.sweep)===360?pattern.count:pattern.count-1);
           const [x,y,z]=pattern.center;

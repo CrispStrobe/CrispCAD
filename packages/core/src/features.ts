@@ -32,7 +32,7 @@ import type {SketchDrawingProfile} from './sketch-drawing.js';
 import {drawingHolds} from './sketch-rules.js';
 import {spaceHolds} from './space-rules.js';
 import {makerValues,mapMakerValues} from './sketch-made.js';
-import {isExactFaceName} from './exact-edge-references.js';
+import {isExactFaceName,PATTERN_GRID_ROW_STRIDE} from './exact-edge-references.js';
 const onFace=()=>t('This sketch lies on a face. Extrude or cut it on that face (extrude or cut on a face), not as a body of its own.');
 import type {Quantity, ParameterUnit} from './parameters.js';
 
@@ -115,9 +115,15 @@ export interface MirrorFeature {
   plane:SketchPlane;
   offset:FeatureScalar;
 }
-export type PatternSettings<T=FeatureScalar> = {axis:'X'|'Y'|'Z';count:T}&(
-  {mode:'linear';spacing:T}|{mode:'circular';center:[T,T];sweep:T}
-)|PathPatternSettings<T>;
+export type PatternAxis='X'|'Y'|'Z';
+export type LinearPatternSettings<T=FeatureScalar> = {
+  mode:'linear';axis:PatternAxis;count:T;spacing:T;
+  axis2?:PatternAxis;count2?:T;spacing2?:T;
+};
+export type PatternSettings<T=FeatureScalar> = LinearPatternSettings<T>
+  |{mode:'circular';axis:PatternAxis;count:T;center:[T,T];sweep:T}
+  |PathPatternSettings<T>;
+export const hasPatternGrid=(settings:object):boolean=>'axis2' in settings||'count2' in settings||'spacing2' in settings;
 /** Copies along a line (document version 110): evenly over all of it, or `spacing` apart. */
 export type PathPatternSettings<T=FeatureScalar> = {
   mode:'path';count:T;
@@ -135,13 +141,22 @@ export interface PatternFeature {kind:'pattern';source:string;pattern:PatternSet
 export function mapPatternScalars<T,U>(settings:PatternSettings<T>,map:(value:T)=>U):PatternSettings<U>{
   if(settings.mode==='path'){const {spacing,start,...rest}=settings;return {...rest,count:map(settings.count),...(spacing===undefined?{}:{spacing:map(spacing)}),...(start===undefined?{}:{start:map(start)})};}
   const common={axis:settings.axis,count:map(settings.count)};
-  return settings.mode==='linear'
-    ?{...common,mode:'linear',spacing:map(settings.spacing)}
-    :{...common,mode:'circular',center:[map(settings.center[0]),map(settings.center[1])],sweep:map(settings.sweep)};
+  if(settings.mode==='linear'){
+    const {axis2,count2,spacing2}=settings;
+    return {...common,mode:'linear',spacing:map(settings.spacing),
+      ...(axis2===undefined?{}:{axis2}),
+      ...(count2===undefined?{}:{count2:map(count2)}),
+      ...(spacing2===undefined?{}:{spacing2:map(spacing2)})};
+  }
+  return {...common,mode:'circular',center:[map(settings.center[0]),map(settings.center[1])],sweep:map(settings.sweep)};
 }
 export function patternExpressions(settings:PatternSettings):string[]{
-  const values=settings.mode==='path'?[settings.count,settings.spacing,settings.start]:settings.mode==='linear'?[settings.count,settings.spacing]:[settings.count,...settings.center,settings.sweep];
+  const values=settings.mode==='path'?[settings.count,settings.spacing,settings.start]:settings.mode==='linear'?[settings.count,settings.spacing,settings.count2,settings.spacing2]:[settings.count,...settings.center,settings.sweep];
   return values.filter((value):value is string=>typeof value==='string');
+}
+function checkPatternSpacing(spacing:number,count:number){
+  if(Math.abs(spacing)<.01||Math.abs(spacing)*(count-1)>1000000)
+    throw new Error(t('Use a spacing of at least 0.01 mm in either direction and a total span of at most 1000000 mm'));
 }
 export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument,faceFrame?:FaceFrame){
   try{
@@ -160,9 +175,30 @@ export function evaluatePattern(node:PatternFeature&{id:string},doc:CadDocument,
     if(!Number.isInteger(count)||count<2||count>64)throw new Error(t('Pattern count must be a whole number from 2 to 64'));
     if(settings.mode==='linear'){
       const spacing=featureValue(settings.spacing,doc);
-      if(Math.abs(spacing)<.01||Math.abs(spacing)*(count-1)>1000000)throw new Error(t('Use a spacing of at least 0.01 mm in either direction and a total span of at most 1000000 mm'));
-      return {mode:'linear' as const,axis,count,spacing};
+      checkPatternSpacing(spacing,count);
+      let axis2=-1,rows=1,spacing2=0;
+      if(hasPatternGrid(settings)){
+        axis2=['X','Y','Z'].indexOf(settings.axis2??'');
+        if(axis2<0||axis2===axis)throw new Error(t('Choose a different second pattern axis'));
+        if(settings.count2===undefined||settings.spacing2===undefined)throw new Error(t('Enter a count and spacing for the second pattern axis'));
+        rows=featureValue(settings.count2,doc,'scalar');
+        if(!Number.isInteger(rows)||rows<2||rows>64)throw new Error(t('Pattern count must be a whole number from 2 to 64'));
+        if(count*rows>64)throw new Error(t('A grid pattern can have at most 64 total instances'));
+        spacing2=featureValue(settings.spacing2,doc);
+        checkPatternSpacing(spacing2,rows);
+      }
+      const copies:{index:number;offset:Vec3}[]=[];
+      for(let row=0;row<rows;row++){
+        for(let column=0;column<count;column++){
+          const offset:Vec3=[0,0,0];
+          offset[axis]=column*spacing||0;
+          if(axis2>=0)offset[axis2]=row*spacing2||0;
+          copies.push({index:row*PATTERN_GRID_ROW_STRIDE+column,offset});
+        }
+      }
+      return {mode:'linear' as const,axis,count:copies.length,spacing,copies};
     }
+    if(hasPatternGrid(settings))throw new Error(t('A second pattern axis requires a linear pattern'));
     if(!Array.isArray(settings.center)||settings.center.length!==2)throw new Error(t('Enter two coordinates for the pattern center'));
     const center:Vec3=[0,0,0];
     const perpendicular=[0,1,2].filter(index=>index!==axis);

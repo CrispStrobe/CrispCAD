@@ -2,6 +2,7 @@
 import {expect,test} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 import {readPortableHistory} from '@brickwright/cad-history';
+import {openModel,ready} from './modelling-helpers.js';
 import {reveal} from './panels.js';
 import {openSketchDialog} from './sketch-helpers.js';
 
@@ -92,4 +93,78 @@ test('pattern a sketch into a row and bolt circle, then Undo and reopen',async({
  await expect(mode).toHaveValue('circular');
  await expect(tool.getByLabel('Center X (mm)')).toHaveValue('4');
  await expect(tool.getByLabel('Total instances')).toHaveValue('4');
+});
+
+test('pattern a body on two axes, save the grid and Undo once',async({page,hasTouch},info)=>{
+ test.setTimeout(120_000);
+ const press=(control:ReturnType<typeof page.getByRole>)=>hasTouch?control.tap():control.click();
+ await openModel(page,s=>{s.add({kind:'box',size:[4,6,8]},{name:'Block'});});
+ const block=page.getByTestId('object-name').filter({hasText:/^Block$/});
+ await press(block);
+ const editMenu=page.locator('summary[aria-label="Edit menu"]');
+ await press(editMenu);
+ await press(editMenu.locator('..').getByRole('button',{name:'Pattern',exact:true}));
+ const tool=page.getByRole('region',{name:'Pattern body',exact:true});
+ const second=tool.getByRole('checkbox',{name:'Second direction'});
+ const mode=tool.getByLabel('Pattern type');
+ const axis=tool.getByLabel('Pattern axis');
+ const axis2=tool.getByLabel('Second axis',{exact:true});
+ const count2=tool.getByLabel('Second-axis instances');
+ const spacing2=tool.getByLabel('Second-axis spacing (mm)',{exact:true});
+ const spacing=tool.getByLabel('Spacing (mm)',{exact:true});
+ await expect(second).not.toBeChecked();
+ await expect(spacing2).toBeHidden();
+ const toggle=second.locator('..');
+ expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await press(toggle);
+ await expect(second).toBeChecked();
+ await expect(axis2).toHaveValue('Y');
+ await expect(spacing2).toHaveValue('11');
+ const count=tool.getByLabel('First-axis instances');
+ await count.fill('33');await count.blur();
+ await expect(tool).toContainText('at most 64 total instances');
+ await count.fill('3');await count.blur();
+ await count2.fill('3');await count2.blur();
+ await spacing.fill('12');await spacing.blur();
+ await spacing2.fill('-14 mm');await spacing2.blur();
+ await axis.selectOption('Y');
+ await expect(axis2).toHaveValue('X');
+ await axis.selectOption('X');
+ await mode.selectOption('circular');
+ await expect(spacing2).toBeHidden();
+ await mode.selectOption('linear');
+ await expect(second).toBeChecked();
+ await expect(axis2).toHaveValue('Y');
+ await expect(spacing).toHaveValue('12');
+ await expect(count2).toHaveValue('3');
+ await expect(spacing2).toHaveValue('-14 mm');
+ await expect(tool).toHaveAttribute('data-phase','exact',{timeout:60_000});
+ await press(tool.getByRole('button',{name:'Apply',exact:true}));
+ await expect(tool).toBeHidden();
+ await ready(page);
+
+ const [download]=await Promise.all([
+  page.waitForEvent('download'),press(page.getByRole('button',{name:'Save project file',exact:true})),
+ ]);
+ const project=info.outputPath('grid.bcad');
+ await download.saveAs(project);
+ const history=await readPortableHistory(await readFile(project));
+ const saved=history.readDocument(history.project.headId);
+ expect(saved.version).toBe(115);
+ const node=saved.nodes[saved.roots[0]];
+ if(node.kind!=='pattern')throw Error('Expected a retained grid pattern');
+ expect(node.pattern).toEqual({mode:'linear',axis:'X',count:3,spacing:12,axis2:'Y',count2:3,spacing2:'-14 mm'});
+ expect(saved.nodes[node.source].kind).toBe('box');
+
+ const edit=page.getByRole('button',{name:'Edit pattern',exact:true});
+ await reveal(page,edit,'Properties');
+ await press(edit);
+ const edited=page.getByRole('region',{name:'Edit pattern',exact:true});
+ await expect(edited.getByRole('checkbox',{name:'Second direction'})).toBeChecked();
+ await expect(edited.getByLabel('Second-axis spacing (mm)',{exact:true})).toHaveValue('-14 mm');
+ await press(edited.getByRole('button',{name:'Cancel',exact:true}));
+ await press(page.getByRole('button',{name:'Undo',exact:true}));
+ await ready(page);
+ await expect(page.getByTestId('object-name')).toHaveCount(1);
+ await expect(block).toBeVisible();
 });

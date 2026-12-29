@@ -141,7 +141,7 @@ quoted parameter expression (`"width / 2"`), as in the dialogs.
 | `delete`, `duplicate` | bodies (default: the selection) | Delete / Duplicate |
 | `drop` | bodies (default: the selection); moves each so its lowest point rests on Z = 0, from the evaluated bounds (needs a host with geometry: the editor, MCP, the CLI) | Transform selection |
 | `mirror` | optional body (default: the one selected body); plane `yz`, `xz` or `xy`; offset (mm, default 0) | Mirror body |
-| `pattern` | optional body; `linear <x\|y\|z> <count> <spacing>` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0) | Pattern body |
+| `pattern` | optional body; `linear <x\|y\|z> <count> <spacing> [grid <axis> <count> <spacing>]` or `circular <x\|y\|z> <count> [sweep <deg>] [center <a>,<b>]` (defaults: 360°, centre 0,0) | Pattern body |
 | `revolve` | closed sketch ID or unique name; angle (default 360); `axis <offset>` (default: automatic) | Revolve sketch |
 | `rename` | optional body; new name | Edit object |
 | `color` (`colour`) | bodies (default: the selection); `#rrggbb` (one Undo step per body, as the colour swatch) | Edit object |

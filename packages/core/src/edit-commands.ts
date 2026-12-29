@@ -60,7 +60,7 @@ function scalar(token:CommandToken|undefined,usage:string):FeatureScalar{
  throw new Error(usage);
 }
 /** Runs a feature evaluation on a trial node so a bad value fails before the commit, as the dialog's preview does. */
-function check(evaluate:()=>unknown){try{evaluate();}catch(error){throw new Error(error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error));}}
+function check<T>(evaluate:()=>T):T{try{return evaluate();}catch(error){throw new Error(error instanceof FeatureEvaluationError?error.diagnostic.message:error instanceof Error?error.message:String(error));}}
 
 /** Every recorded source with the bodies that use it, then what the licences ask for. */
 export function formatLicences(doc:CadDocument):string{
@@ -494,7 +494,7 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   }};
  }
  if(name==='pattern'){
-  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright].');
+  const usage=t('Usage: pattern ["name"|id] linear <x|y|z> <count> <spacing> [grid <axis> <count> <spacing>] | pattern ["name"|id] circular <x|y|z> <count> [sweep <deg>] [center <a>,<b>] | pattern ["name"|id] path <"line"> <count> [spacing <mm>] [start <mm>] [reverse] [upright].');
   let i=0;
   const source=tokens[0]&&!isWord(tokens[0],'linear','circular','path')?oneBody(session,tokens[i++],usage):oneBody(session,undefined,t('Select one top-level body to pattern'));
   if(isWord(tokens[i],'path')){
@@ -534,7 +534,15 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
   if(mode!=='linear'&&mode!=='circular'||axisWord!=='X'&&axisWord!=='Y'&&axisWord!=='Z')throw new Error(usage);
   const axis=axisWord as 'X'|'Y'|'Z',count=scalar(tokens[i++],usage);
   let settings:Exclude<PatternSettings,{mode:'path'}>;
-  if(mode==='linear'){settings={axis,count,mode:'linear',spacing:scalar(tokens[i++],usage)};}
+  if(mode==='linear'){
+   settings={axis,count,mode:'linear',spacing:scalar(tokens[i++],usage)};
+   if(isWord(tokens[i],'grid')){
+    const axis2=tokens[++i]?.value.toUpperCase();
+    if(axis2!=='X'&&axis2!=='Y'&&axis2!=='Z')throw new Error(usage);
+    i++;
+    settings={...settings,axis2,count2:scalar(tokens[i++],usage),spacing2:scalar(tokens[i++],usage)};
+   }
+  }
   else{
    // The editor's defaults: a full turn about the axis through the origin.
    let sweep:FeatureScalar=360,center:[FeatureScalar,FeatureScalar]=[0,0];
@@ -546,11 +554,16 @@ export function parseEditCommand(session:CadSession,name:EditCommandName,tail:st
    settings={axis,count,mode:'circular',sweep,center};
   }
   if(i<tokens.length)throw new Error(usage);
-  check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
+  const evaluated=check(()=>evaluatePattern({kind:'pattern',id:'pattern',source,pattern:settings},doc));
   const words=settings.mode==='linear'?[formatScalar(settings.spacing)]:['sweep',formatScalar(settings.sweep),'center',settings.center.map(v=>typeof v==='number'?formatScalar(v):v).join(',')];
+  let instances=count;
+  if(settings.mode==='linear'&&settings.axis2!==undefined&&settings.count2!==undefined&&settings.spacing2!==undefined){
+   words.push('grid',settings.axis2.toLowerCase(),formatScalar(settings.count2),formatScalar(settings.spacing2));
+   instances=evaluated.count;
+  }
   return {invocation:invocationOf('pattern',[quote(source),mode,axis.toLowerCase(),formatScalar(count),...words]),edits:true,run(target){
    const sourceName=target.state.document.nodes[source]?.name??source,id=target.patternBody(source,settings);
-   return t`Patterned ${sourceName} (${mode}, ${axis}, ${String(count)} instances): ${target.state.document.nodes[id].name}.`;
+   return t`Patterned ${sourceName} (${mode}, ${axis}, ${String(instances)} instances): ${target.state.document.nodes[id].name}.`;
   }};
  }
  if(name==='revolve'){

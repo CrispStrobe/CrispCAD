@@ -422,14 +422,14 @@ function buildNode(k:ExactKernel,doc:CadDocument,id:string,bodyId:string,cache:M
     if(pattern.mode==='path'){
      for(const {axis,angle,from,to} of pattern.moves){const by=to.map((v,i)=>v-from[i]) as [number,number,number],turned=angle?k.rotate(source,axis,angle,from):source;copies.push(k.translate(turned,by));}
     }else if(pattern.mode==='linear'){
-     for(let i=1;i<pattern.count;i++){const delta:[number,number,number]=[0,0,0];delta[pattern.axis]=i*pattern.spacing;copies.push(k.translate(source,delta));}
+     for(const {offset} of pattern.copies.slice(1))copies.push(k.translate(source,offset));
     }else{
      const step=pattern.sweep/(Math.abs(pattern.sweep)===360?pattern.count:pattern.count-1),axis:[number,number,number]=[0,0,0];
      axis[pattern.axis]=1;
      for(let i=1;i<pattern.count;i++)copies.push(k.rotate(source,axis,i*step,pattern.center));
     }
     // Copies share their source's face names; each copy's faces get their own.
-    if(named)copies.forEach((copy,i)=>{copies[i]=nameCopyFaces(k,copy,id,i);});
+    if(named)copies.forEach((copy,i)=>{copies[i]=nameCopyFaces(k,copy,id,pattern.mode==='linear'?pattern.copies[i].index:i);});
     solid=k.union(copies[0],...copies.slice(1));notes.unsteady=true;
     break;
    }

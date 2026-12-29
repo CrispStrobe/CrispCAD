@@ -35,6 +35,9 @@ import {t} from './i18n.js';
 import {shortHash} from './hash.js';
 import type {CadDocument} from './document.js';
 
+/** A fixed row width keeps existing B-rep face names when the column count changes. */
+export const PATTERN_GRID_ROW_STRIDE=64;
+
 /** The first document version whose exact features may select edges by reference. */
 export const EXACT_EDGE_REFERENCE_DOCUMENT_VERSION=44;
 /** At most this many edge references per feature (the kernel limits in packages/exact still apply). */
@@ -321,6 +324,14 @@ export function describeFaceName(doc:CadDocument,name:string):string{
    label=sheet?sheetFace(body,sheet[1],Number(sheet[2])):part==='b'?t`${body} base`:part==='t'?t`${body} top`:side?t`${body} side ${Number(side[1])+1}`:/^\d+\.\d+$/.test(part)?t`${body} face ${parseInt(part)+1}`:t`${body} face ${part}`;
    const more=[...(call?[call[1].slice(0,4)+call[1].slice(10)]:[]),...pieces];if(more.length)label+=` (${more.join(' ')})`;
   }
-  return copies.length?label+' ('+copies.map(({pattern,copy})=>t`copy ${copy+1} of ${doc.nodes[pattern]?.name??pattern}`).join(', ')+')':label;
+  const copyLabels=copies.map(({pattern,copy})=>{
+   const node=doc.nodes[pattern],name=node?.name??pattern;
+   if(node?.kind==='pattern'&&node.pattern.mode==='linear'&&node.pattern.axis2!==undefined){
+    const row=Math.floor(copy/PATTERN_GRID_ROW_STRIDE)+1,column=copy%PATTERN_GRID_ROW_STRIDE+1;
+    return t`row ${row}, column ${column} of ${name}`;
+   }
+   return t`copy ${copy+1} of ${name}`;
+  });
+  return copyLabels.length?label+' ('+copyLabels.join(', ')+')':label;
  }catch{return name;}
 }

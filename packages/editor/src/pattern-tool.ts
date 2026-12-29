@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Pattern body on the tool base (PLAN.md P39): repeat a selected body in a line, in a circle or along a curve with no modal
-// window. Pull the arrow for spacing (linear) or sweep angle (circular), or type a number/formula, with
+// Pattern body on the tool base: repeat a selected body in a row, in a grid, in a circle or along a curve.
+// Pull the arrow for primary spacing (linear) or sweep angle (circular), or type a number or formula, with
 // wireframe instance boxes live while dragging and the real pattern on release. Uses the same
 // `patternBody` / `editPattern` commands as the terminal, MCP and CLI, one Undo step.
 import {bodyUsesSketch,evaluatePattern,featureValue,moveMatrix,nearestOnPath,nodeSketchIds,pathIsClosed,pathLength,pathPoints,sketchCurve,t} from '@brickwright/cad-core';
-import type {CadDocument,CadSession,ExactKernelReport,FeatureScalar,PathPatternSettings,PatternSettings,PlanarSketch,SketchFaceFrame,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,CadSession,ExactKernelReport,FeatureScalar,LinearPatternSettings,PathPatternSettings,PatternSettings,PlanarSketch,SketchFaceFrame,Vec3} from '@brickwright/cad-core';
 import type {BodyMesh} from '@brickwright/cad-geometry';
 import {operationScalar} from './body-operation-panel.js';
 import type {BodyParts} from './body-parts.js';
@@ -12,6 +12,8 @@ import type {HandleSpot,ToolPreview} from './tool-preview.js';
 import type {ToolModel} from './tool-session.js';
 
 type PatternMode=PatternSettings['mode'];
+type Axis='X'|'Y'|'Z';
+type GridFields={enabled:boolean;axis:Axis;count:FeatureScalar;spacing:FeatureScalar};
 /** The settings of a pattern along a line, as far as they are chosen. */
 type AlongLine=Partial<Omit<PathPatternSettings,'mode'|'count'>>&{/** Chosen, not proposed for a line that was just picked. */settled?:true};
 
@@ -28,6 +30,7 @@ export interface PatternToolOptions {
  readonly circularAxis?:'X'|'Y'|'Z';
  readonly count?:FeatureScalar;
  readonly spacing?:FeatureScalar;
+ readonly grid?:GridFields;
  readonly sweep?:FeatureScalar;
  readonly along?:AlongLine;
  readonly center?:Record<'X'|'Y'|'Z',FeatureScalar>;
@@ -131,9 +134,15 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  const whole=meshBox(mesh);
  // Editing shows the whole pattern; its copies are measured from the first one.
  let source:ReturnType<typeof meshBox>|undefined=edit&&!options.first?undefined:whole;
- if(!source&&previous?.mode==='linear'&&node.transform.rotation.every(v=>v===0)&&node.transform.scale.every(v=>v===1)){
-  try{source=firstCopyBox(whole,AXES.indexOf(previous.axis) as 0|1|2,featureValue(previous.spacing,doc,'mm'),Math.round(featureValue(previous.count,doc,'scalar')));}catch{source=undefined;}
+ if(!source&&mesh&&previous?.mode==='linear'&&node.transform.rotation.every(v=>v===0)&&node.transform.scale.every(v=>v===1)){
+  source=tried(()=>{
+   const row=firstCopyBox(whole,AXES.indexOf(previous.axis) as 0|1|2,featureValue(previous.spacing,doc,'mm'),featureValue(previous.count,doc,'scalar'));
+   return row&&previous.axis2!==undefined
+    ?firstCopyBox(row,AXES.indexOf(previous.axis2) as 0|1|2,featureValue(previous.spacing2!,doc,'mm'),featureValue(previous.count2!,doc,'scalar'))
+    :row;
+  });
  }
+ const uncertainGrid=previous?.mode==='linear'&&previous.axis2!==undefined&&!source;
  const box=source??whole;
  const extent=(axis:'X'|'Y'|'Z')=>{const i=AXES.indexOf(axis);return mesh&&source?tidy(source.max[i]-source.min[i]):undefined;};
  const corners:Vec3[]=[0,1,2,3,4,5,6,7].map(i=>[i&1?box.max[0]:box.min[0],i&2?box.max[1]:box.min[1],i&4?box.max[2]:box.min[2]]);
@@ -147,6 +156,10 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  const savedSpacing:FeatureScalar=options.spacing??(previous?.mode==='linear'?previous.spacing:freeSpacing);
  const savedSweep:FeatureScalar=options.sweep??(previous?.mode==='circular'?previous.sweep:360);
  const savedCount:FeatureScalar=options.count??previous?.count??4;
+ const savedAxis2=options.grid?.axis??(previous?.mode==='linear'?previous.axis2:undefined)??AXES.find(a=>a!==linearAxisValue)!;
+ const savedSize2=extent(savedAxis2);
+ const savedCount2=options.grid?.count??(previous?.mode==='linear'?previous.count2:undefined)??2;
+ const savedSpacing2=options.grid?.spacing??(previous?.mode==='linear'?previous.spacing2:undefined)??(savedSize2===undefined?20:tidy(savedSize2+PATTERN_GAP_MM));
 
  const prevCenterAxes=AXES.filter(name=>name!==circularAxisValue);
  const savedCenter:Record<'X'|'Y'|'Z',FeatureScalar>=options.center??{
@@ -166,6 +179,21 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  axisSelect.value=mode==='linear'?linearAxisValue:circularAxisValue;
 
 
+ const grid=checkbox(t('Second direction'),options.grid?.enabled??(previous?.mode==='linear'&&previous.axis2!==undefined));
+ const axis2Select=document.createElement('select');
+ for(const a of AXES)if(a!==linearAxisValue)axis2Select.add(new Option(a,a));
+ axis2Select.value=savedAxis2;
+ const count2Input=document.createElement('input');count2Input.type='text';count2Input.inputMode='decimal';count2Input.value=String(savedCount2);
+ const spacing2Input=document.createElement('input');spacing2Input.type='text';spacing2Input.inputMode='decimal';spacing2Input.value=String(savedSpacing2);
+ const countRow=setting(t('Total instances'),countInput);
+ const secondRows=[setting(t('Second axis'),axis2Select),setting(t('Second-axis instances'),count2Input),setting(t('Second-axis spacing (mm)'),spacing2Input)];
+ const syncGridVisibility=()=>{
+  const enabled=mode==='linear'&&grid.box.checked;
+  countRow.firstElementChild!.textContent=enabled?t('First-axis instances'):t('Total instances');
+  for(const row of secondRows)row.hidden=!enabled;
+ };
+ syncGridVisibility();
+
  const gapInput=document.createElement('input');gapInput.type='text';gapInput.inputMode='decimal';
 
  const centerInputs=new Map<'X'|'Y'|'Z',{input:HTMLInputElement;row:HTMLLabelElement}>();
@@ -183,17 +211,21 @@ export function patternTool(options:PatternToolOptions):ToolModel{
  fields.append(
   setting(t('Pattern type'),modeSelect),
   ...(mode==='path'?line?.top??[]:[setting(t('Pattern axis'),axisSelect)]),
-  setting(t('Total instances'),countInput),
+  countRow,
   ...(mode==='linear'&&ownSize!==undefined?[setting(t('Gap between copies (mm)'),gapInput)]:[]),
+  ...(mode==='linear'?[grid.row,...secondRows]:[]),
   ...(mode==='circular'?AXES.map(a=>centerInputs.get(a)!.row):[]),
   ...(line?.below??[]),
  );
 
  let changed=()=>{};
- let lastValue:FeatureScalar=mode==='path'?line?.settings.spacing??20:mode==='linear'?savedSpacing:savedSweep;
+ let readValue=():FeatureScalar=>mode==='path'?line?.settings.spacing??20:mode==='linear'?savedSpacing:savedSweep;
+ const readGrid=():GridFields|undefined=>mode==='linear'?{
+  enabled:grid.box.checked,axis:axis2Select.value as Axis,count:operationScalar(count2Input),spacing:operationScalar(spacing2Input),
+ }:options.grid;
 
  /** The spacing is still the proposed one, in a new row. */
- const untouched=()=>options.spacing===undefined&&previous?.mode!=='linear'&&(mode!=='linear'||lastValue===savedSpacing);
+ const untouched=()=>options.spacing===undefined&&previous?.mode!=='linear'&&(mode!=='linear'||readValue()===savedSpacing);
 
  const readCenter=():Record<'X'|'Y'|'Z',FeatureScalar>=>({
   X:centerInputs.get('X')!.input.value.trim()||0,
@@ -209,17 +241,22 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    linearAxis:mode==='linear'?axisSelect.value as 'X'|'Y'|'Z':linearAxisValue,
    circularAxis:mode==='circular'?axisSelect.value as 'X'|'Y'|'Z':circularAxisValue,
    count:countInput.value.trim()||savedCount,
-   spacing:untouched()?undefined:mode==='linear'?lastValue:savedSpacing,
-   sweep:mode==='circular'?lastValue:savedSweep,
+   grid:readGrid(),
+   spacing:untouched()?undefined:mode==='linear'?readValue():savedSpacing,
+   sweep:mode==='circular'?readValue():savedSweep,
    center:readCenter(),
-   ...(line?{along:{...line.now(lastValue),settled:true as const}}:{}),
+   ...(line?{along:{...line.now(readValue()),settled:true as const}}:{}),
   }));
  });
- if(line)line.connect(again=>{if(again)options.restart(patternTool({...options,mode:'path',count:countInput.value.trim()||savedCount,along:line.now(lastValue)}));else changed();});
+ if(line)line.connect(again=>{if(again)options.restart(patternTool({...options,mode:'path',count:countInput.value.trim()||savedCount,along:line.now(readValue())}));else changed();});
  // Along another axis the body has another size, so an untouched spacing and the gap are worked out again.
- const restartRow=(spacing:FeatureScalar|undefined)=>options.restart(patternTool({...options,mode:'linear',linearAxis:axisSelect.value as 'X'|'Y'|'Z',count:countInput.value.trim()||savedCount,spacing,center:readCenter()}));
+ const restartRow=(spacing:FeatureScalar|undefined)=>{
+  const axis=axisSelect.value as Axis,second=readGrid()!;
+  options.restart(patternTool({...options,mode:'linear',linearAxis:axis,count:countInput.value.trim()||savedCount,spacing,
+   grid:{...second,axis:second.axis===axis?linearAxisValue:second.axis},center:readCenter()}));
+ };
  axisSelect.addEventListener('change',()=>{
-  if(mode==='linear'){restartRow(untouched()?undefined:lastValue);return;}
+  if(mode==='linear'){restartRow(untouched()?undefined:readValue());return;}
   syncCenterVisibility();changed();
  });
  const showGap=(spacing:number)=>{if(ownSize!==undefined)gapInput.value=String(tidy(Math.abs(spacing)-ownSize));};
@@ -231,10 +268,15 @@ export function patternTool(options:PatternToolOptions):ToolModel{
   catch{gapInput.setCustomValidity(t('Enter a length or a formula.'));gapInput.reportValidity();}
  });
  gapInput.addEventListener('input',()=>gapInput.setCustomValidity(''));
- countInput.addEventListener('change',()=>changed());
+ grid.box.addEventListener('change',()=>{syncGridVisibility();changed();});
+ for(const input of [countInput,axis2Select,count2Input,spacing2Input])input.addEventListener('change',()=>changed());
  for(const entry of centerInputs.values())entry.input.addEventListener('change',()=>changed());
 
- const sameValue=(scalar:FeatureScalar,value:number)=>{try{return Math.abs(featureValue(scalar,doc,mode==='circular'?'deg':'mm')-value)<1e-9;}catch{return false;}};
+ const gridWithoutSource=()=>uncertainGrid||(mode==='linear'&&grid.box.checked&&!source);
+ const linearSettings=(spacing:FeatureScalar):LinearPatternSettings=>({
+  mode:'linear',axis:axisSelect.value as Axis,count:operationScalar(countInput),spacing,
+  ...(grid.box.checked?{axis2:axis2Select.value as Axis,count2:operationScalar(count2Input),spacing2:operationScalar(spacing2Input)}:{}),
+ });
  const centerAxes=()=>AXES.filter(name=>name!==axisSelect.value);
 
  return {
@@ -250,15 +292,17 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    :{label:t('Sweep angle (deg)'),unit:'°',min:-360,max:360,initial:savedSweep},
   accepts:'faces',
   chosen:()=>({edges:[],faces:[]}),
-  state:()=>JSON.stringify({id,edit,mode,axis:axisSelect.value,count:countInput.value,center:readCenter(),...(line?{line:line.now()}:{})}),
+  state:()=>JSON.stringify({id,edit,mode,axis:axisSelect.value,count:countInput.value,center:readCenter(),
+   ...(mode==='linear'&&grid.box.checked?{grid:readGrid()}:{}),...(line?{line:line.now()}:{})}),
   summary:()=>node.name,
   missing:()=>mode==='path'&&!line?t('Draw a line first: a sketch or a curve through space.'):undefined,
   tap:()=>undefined,
   picks:()=>[],
   fields,
-  connect(onChange){changed=onChange;},
+  connect(onChange,value){changed=onChange;readValue=value.get;},
   spots():readonly HandleSpot[]{
    if(mode==='path'){const way=line?.way();return way?[{at:box.center,direction:way,perMm:1}]:[];}
+   if(gridWithoutSource())return [];
    if(mode==='linear'){
     const dir=AXIS_VEC[axisSelect.value as 'X'|'Y'|'Z'];
     return [{at:box.center,direction:dir,perMm:1}];
@@ -267,7 +311,6 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    return [{at:box.center,direction:dir,perMm:3}];
   },
   preview(value:number):ToolPreview|undefined{
-   if(!(typeof lastValue==='string'&&sameValue(lastValue,value)))lastValue=value;
    if(mode==='linear')showGap(value);
    let n=0;
    try{n=Math.round(featureValue(operationScalar(countInput),doc,'scalar'));}catch{return undefined;}
@@ -281,12 +324,15 @@ export function patternTool(options:PatternToolOptions):ToolModel{
     lines.push(points);
     if(source)for(const move of moves){const {m,d}=moveMatrix(move);lines.push(...boxLines(corners.map(c=>[0,1,2].map(i=>m[3*i]*c[0]+m[3*i+1]*c[1]+m[3*i+2]*c[2]+d[i]) as Vec3)));}
    }else if(mode==='linear'){
-    const dir=AXIS_VEC[axisSelect.value as 'X'|'Y'|'Z'];
-    for(let i=1;i<n;i++){
-     const shifted=corners.map(c=>[c[0]+dir[0]*value*i,c[1]+dir[1]*value*i,c[2]+dir[2]*value*i] as Vec3);
+    if(gridWithoutSource())return undefined;
+    const made=tried(()=>evaluatePattern({kind:'pattern',id,source:id,pattern:linearSettings(value)},doc));
+    if(made?.mode!=='linear')return undefined;
+    for(const {offset} of made.copies.slice(1)){
+     const shifted=corners.map(c=>[c[0]+offset[0],c[1]+offset[1],c[2]+offset[2]] as Vec3);
      lines.push(...boxLines(shifted));
     }
    }else{
+    if(uncertainGrid)return undefined;
     const [a,b]=centerAxes();
     let c0=0,c1=0;
     try{c0=featureValue(operationScalar(centerInputs.get(a)!.input),doc,'mm');c1=featureValue(operationScalar(centerInputs.get(b)!.input),doc,'mm');}catch{return undefined;}
@@ -299,11 +345,10 @@ export function patternTool(options:PatternToolOptions):ToolModel{
    return {positions:[],indices:[],lines};
   },
   async run(target:CadSession,_host,value:FeatureScalar){
-   lastValue=value;
    const countVal=operationScalar(countInput);
    const [first,second]=centerAxes();
    const settings:PatternSettings=mode==='path'?{mode:'path',count:countVal,...line!.now(value)}:mode==='linear'
-    ?{axis:axisSelect.value as 'X'|'Y'|'Z',count:countVal,mode:'linear',spacing:value}
+    ?linearSettings(value)
     :{axis:axisSelect.value as 'X'|'Y'|'Z',count:countVal,mode:'circular',sweep:value,
       center:[operationScalar(centerInputs.get(first)!.input),operationScalar(centerInputs.get(second)!.input)]};
    const chosenFrame=settings.mode==='path'?options.faceFrames?.get(settings.path):undefined;

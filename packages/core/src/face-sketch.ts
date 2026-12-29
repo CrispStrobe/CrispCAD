@@ -170,11 +170,16 @@ export function faceLeafPlacement(doc:CadDocument,source:string,name:string):Aff
    }
    case 'pattern':{
     const next=copies[copy];if(!next||next.pattern!==id)return undefined;
-    const pattern=evaluatePattern(node,doc),i=next.copy;if(!(i>=0&&i<pattern.count))return undefined;
+    const pattern=evaluatePattern(node,doc),i=next.copy;
     let step:Affine;
-    if(pattern.mode==='path')step=i?moveMatrix(pattern.moves[i-1]):IDENTITY;
-    else if(pattern.mode==='linear'){const d=[0,0,0] as Vec3;d[pattern.axis]=i*pattern.spacing;step={m:IDENTITY.m,d};}
-    else{const sweep=pattern.sweep,angle=i*sweep/(Math.abs(sweep)===360?pattern.count:pattern.count-1);step=turn(pattern.axis,angle,pattern.center);}
+    if(pattern.mode==='linear'){
+     const instance=pattern.copies.find(copy=>copy.index===i);if(!instance)return undefined;
+     step={m:IDENTITY.m,d:instance.offset};
+    }else{
+     if(!(i>=0&&i<pattern.count))return undefined;
+     if(pattern.mode==='path')step=i?moveMatrix(pattern.moves[i-1]):IDENTITY;
+     else{const sweep=pattern.sweep,angle=i*sweep/(Math.abs(sweep)===360?pattern.count:pattern.count-1);step=turn(pattern.axis,angle,pattern.center);}
+    }
     return walk(node.source,then(here,step),copy+1,undefined,depth+1);
    }
    case 'instance':{const base=doc.nodes[node.source];return base?walk(node.source,here,copy,{position:[0,0,0],rotation:[0,0,0],scale:[...base.transform.scale] as Vec3},depth+1):undefined;}
