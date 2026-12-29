@@ -2066,4 +2066,10 @@ export const messages: Record<string,string> = {
   "Slot length must be at least its width": "Die Langlochlänge muss mindestens so groß wie die Breite sein",
   "Corner radius exceeds half the smallest side": "Der Eckradius überschreitet die Hälfte der kleinsten Seite",
   "CAD Script slot2d, roundedRectangle2d and regularPolygon2d require document version 121": "CAD Script slot2d, roundedRectangle2d und regularPolygon2d erfordern Dokumentversion 121",
+  "Teardrop radius": "Tropfenradius",
+  "Overhang angle": "Überhangwinkel",
+  "Slot length": "Langlochlänge",
+  "Slot width": "Langlochbreite",
+  "Across flats": "Schlüsselweite",
+  "Across corners": "Eckenmaß",
 };

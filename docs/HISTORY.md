@@ -11,6 +11,30 @@ Newest first.
 
 ## 2026-12-29
 
+### Direct-edit 3D handles for v112/v121 2D profiles (`let` bindings) & MCP `cad_sketch_on_face` parity (no schema bump)
+
+- **CAD Script direct-edit handles & named `let` profile traversal (`packages/core/src/code.ts`, `code-numbers.ts`):**
+  Exposed `CodeSourceMap.profile(name)` and `CodeSourceMap.profiles`, added
+  `PROFILE_SLOTS` and localized labels (`Teardrop radius`, `Overhang angle`,
+  `Slot length`, `Slot width`, `Corner radius`, `Sides`, `Across flats`,
+  `Across corners`) for `teardrop2d`, `slot2d`, `roundedRectangle2d`, and
+  `regularPolygon2d`, resolved named 2D profile `let` bindings in
+  `profileArguments` (deduplicating reused scalars by source offset), and
+  included `map.profiles` in `editScriptNumber` scalar validation so both
+  viewport 3D drag handles (`scriptNumberMotion`) and `script-number set` work
+  directly on `let`-bound 2D profiles.
+- **MCP `cad_sketch_on_face` parity (`apps/mcp/host.mjs`):**
+  Extended `cad_sketch_on_face` with `slot: [length, width]` (`--slot`),
+  `polygon: [sides, acrossFlats]` (`--polygon`), `angle` (`--angle`), and
+  `upTo` / `offset` (`up-to <face> --offset <mm>` on `extrude`/`cut` and
+  `--up-to` / `--offset` on `edit`), bringing MCP into full parity with
+  `face-sketch`.
+
+Verified locally: `npm run build`, `npm run check:i18n` (8,859 German messages,
+9,990 literal/template references), and 28/28 Vitest across
+`tests/code-2d-handles-and-mcp.test.ts`, `tests/code-numbers.test.ts`,
+`tests/mcp-face-sketch.test.ts`, and `tests/code-2d-shapes.test.ts`.
+
 ### CAD Script 2D shape primitives (`slot2d`, `roundedRectangle2d`, `regularPolygon2d`) (v121)
 
 - **Native 2D mechanical profiles (`packages/core/src/code-profiles.ts`, `code-functions.ts`):**

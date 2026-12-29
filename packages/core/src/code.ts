@@ -49,6 +49,10 @@ export interface CodeSourceMap {
  end(call:CodeCallAst):number;
  /** The call that made a shape of the compiled tree, the loop values around it and the `let` it stands in. */
  shape(shape:CodeShape):{readonly call:CodeCallAst;readonly bindings:ReadonlyMap<string,Quantity>;readonly within:string}|undefined;
+ /** The 2D profile AST bound by a `let` statement, if any. */
+ profile(name:string):ProfileAst|undefined;
+ /** Every 2D profile AST bound by a `let` statement. */
+ readonly profiles:readonly ProfileAst[];
 }
 export interface CodeDeclaration {readonly kind:'param'|'const';readonly name:string;readonly unit?:ParameterUnit;/** Where the statement starts. */readonly at:number;readonly value:{readonly text:string;readonly at:number}}
 const callEnds=new WeakMap<object,number>(),shapeSources=new WeakMap<CodeShape,{call:CodeCallAst;bindings:ReadonlyMap<string,Quantity>;within:string}>(),sourceMaps=new WeakMap<CompiledCode,CodeSourceMap>();
@@ -342,6 +346,6 @@ function compileCodeInner(program:CodeProgram):CompiledCode {
  try{budget(result);}catch(error){if(!(error instanceof CadCodeError)||error.code!=='resource-limit'||!error.detail.includes(String(CODE_LIMITS.expandedNodes)))throw error;
   const normalize=(s:CodeShape):CodeShape=>{if('shapes'in s){let children=s.shapes.map(normalize);if(s.kind==='intersect'&&children.some(c=>c.kind==='empty')||s.kind==='subtract'&&children[0]?.kind==='empty'||s.kind==='minkowski'&&children.some(c=>c.kind==='empty'))return {kind:'empty'};children=children.filter(c=>c.kind!=='empty');if(s.kind==='union')children=children.flatMap(c=>c.kind==='union'?c.shapes:[c]);return !children.length?{kind:'empty'}:children.length===1&&s.kind!=='hull'?children[0]:{...s,shapes:children};}if('profile'in s)return {...s,profile:normalizeCodeProfile(s.profile)};if('shape'in s){const child=normalize(s.shape);if(child.kind==='empty')return child;if((s.kind==='move'||s.kind==='rotate'||s.kind==='scale')&&s.vector.every(v=>v===(s.kind==='scale'?1:0)))return child;return {...s,shape:child};}return s;};result=normalize(result);expandedNodes=estimatedFaces=0;budget(result);
  }const usesPath=tokens.some(token=>token.text==='path2d'),usesTeardrop2d=tokens.some(token=>token.text==='teardrop2d'),usesShapes2d=tokens.some(token=>token.text==='slot2d'||token.text==='roundedRectangle2d'||token.text==='regularPolygon2d'),usesProfileLet=profileDefinitions.size>0;const compiled:CompiledCode={shape:result,parameters,values:Object.fromEntries(Object.keys(parameters).map(key=>[key,values![key]])),expandedNodes,estimatedFaces,usesLoft,usesSmoothLoft,usesLoftPairing,usesExactPostOp,usesSweep,usesPath,usesHelix,usesThreadAngle,usesProfileLet,usesTeardrop2d,usesShapes2d,usesRib,fits:{...fits}};
- sourceMaps.set(compiled,{calls,declarations,end:call=>callEnds.get(call)??call.at,shape:shape=>shapeSources.get(shape)});return compiled;
+ sourceMaps.set(compiled,{calls,declarations,end:call=>callEnds.get(call)??call.at,shape:shape=>shapeSources.get(shape),profile:name=>profileDefinitions.get(name),profiles:[...profileDefinitions.values()]});return compiled;
 }
 export const defaultCodeProgram=():CodeProgram=>({version:1,language:'brickwright-cad-script',parameters:{},source:`// A dimensioned plate with three bores. Coordinates are millimetres.\nparam width: mm = 60;\nparam depth: mm = 30;\nparam thickness: mm = 5;\nparam bore: mm = 3;\nlet plate = move([0, 0, thickness / 2], box(width, depth, thickness));\nlet holes = move([-20, 0, thickness / 2], repeat(3, [20, 0, 0], cylinder(bore, thickness * 2)));\nreturn subtract(plate, holes);\n`});

@@ -98,6 +98,10 @@ const SHAPE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean
 const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean?][]>={
  circle2d:[['Circle radius','mm','profile-radius'],['Segments','scalar','segments',true]],
  rectangle2d:[['Rectangle width','mm','profile-width'],['Rectangle height','mm','profile-height']],
+ teardrop2d:[['Teardrop radius','mm','profile-radius'],['Overhang angle','deg','profile'],['Segments','scalar','segments',true]],
+ slot2d:[['Slot length','mm','profile-width'],['Slot width','mm','profile-height'],['Segments','scalar','segments',true]],
+ roundedRectangle2d:[['Rectangle width','mm','profile-width'],['Rectangle height','mm','profile-height'],['Corner radius','mm','profile-corner-radius'],['Segments','scalar','segments',true]],
+ regularPolygon2d:[['Sides','scalar','profile',true],['Across flats','mm','profile-width'],['Across corners','scalar','profile',true]],
  move2d:[['Outline position X','mm','profile-move-x'],['Outline position Y','mm','profile-move-y']],
  rotate2d:[['Outline turn','deg','profile-turn']],
  scale2d:[['Outline scale X','scalar','profile-scale',true],['Outline scale Y','scalar','profile-scale',true]],
@@ -106,17 +110,24 @@ const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boole
  spurGear2d:[['Module','mm','profile-module'],['Teeth','scalar','profile',true],['Pressure angle','deg','profile'],['Backlash','mm','profile']],
  internalSpurGear2d:[['Module','mm','profile-module'],['Teeth','scalar','profile',true],['Pressure angle','deg','profile'],['Backlash','mm','profile']],
 };
-function profileArguments(profile:ProfileAst,out:Argument[],depth=0){
+function profileArguments(profile:ProfileAst,out:Argument[],map?:CodeSourceMap,depth=0,visited=new Set<string>(),seenScalars=new Set<number>()){
  if(depth>32)return;
- const slots=PROFILE_SLOTS[profile.name];
- if(slots)profile.scalars.forEach((scalar,i)=>{const slot=slots[i];if(slot)out.push({scalar,label:slot[0],unit:slot[1],role:slot[2],...(slot[3]?{whole:true}:{})});});
- if(profile.name==='polygon2d'&&profile.points){
-  profile.points.forEach((pt,i)=>{pt.slice(0,2).forEach((scalar,c)=>out.push({scalar,label:t`Point ${i+1} ${AXES[c]}`,unit:'mm',role:`profile-point-${'xy'[c]}:${i}`}));});
+ if(profile.ref!==undefined){
+  if(visited.has(profile.ref))return;
+  const def=map?.profile(profile.ref);
+  if(def){visited.add(profile.ref);profileArguments(def,out,map,depth+1,visited,seenScalars);visited.delete(profile.ref);}
+  return;
  }
- for(const inner of profile.profiles)profileArguments(inner,out,depth+1);
+ const push=(arg:Argument)=>{if(!seenScalars.has(arg.scalar.at)){seenScalars.add(arg.scalar.at);out.push(arg);}};
+ const slots=PROFILE_SLOTS[profile.name];
+ if(slots)profile.scalars.forEach((scalar,i)=>{const slot=slots[i];if(slot)push({scalar,label:slot[0],unit:slot[1],role:slot[2],...(slot[3]?{whole:true}:{})});});
+ if(profile.name==='polygon2d'&&profile.points){
+  profile.points.forEach((pt,i)=>{pt.slice(0,2).forEach((scalar,c)=>push({scalar,label:t`Point ${i+1} ${AXES[c]}`,unit:'mm',role:`profile-point-${'xy'[c]}:${i}`}));});
+ }
+ for(const inner of profile.profiles)profileArguments(inner,out,map,depth+1,visited,seenScalars);
 }
 /** The arguments of a call that are sizes, places, angles, counts or point coordinates (not conditions or texts). */
-function callArguments(call:CodeCallAst):Argument[]{
+function callArguments(call:CodeCallAst,map?:CodeSourceMap):Argument[]{
  const out:Argument[]=[],{name}=call;
  const slots=SHAPE_SLOTS[name];
  if(slots)call.scalars.forEach((scalar,i)=>{const slot=slots[i];if(slot)out.push({scalar,label:slot[0],unit:slot[1],role:slot[2],...(slot[3]?{whole:true}:{})});});
@@ -133,13 +144,13 @@ function callArguments(call:CodeCallAst):Argument[]{
  if(call.sections&&name==='loft'){
   call.sections.forEach((sec,s)=>{sec.forEach((pt,i)=>{pt.slice(0,3).forEach((scalar,c)=>out.push({scalar,label:t`Section ${s+1} point ${i+1} ${AXES[c]}`,unit:'mm',role:`section-${'xyz'[c]}:${s}:${i}`}));});});
  }
- if(call.profile)profileArguments(call.profile,out);
+ if(call.profile)profileArguments(call.profile,out,map);
  return out;
 }
 const LABELS:Record<string,()=>string>={
  'Width':()=>t('Width'),'Depth':()=>t('Depth'),'Height':()=>t('Height'),'Radius':()=>t('Radius'),'Segments':()=>t('Segments'),'Bottom radius':()=>t('Bottom radius'),
  'Top radius':()=>t('Top radius'),'Twist':()=>t('Twist'),'Steps':()=>t('Steps'),'Top scale X':()=>t('Top scale X'),'Top scale Y':()=>t('Top scale Y'),'Angle':()=>t('Angle'),'Count':()=>t('Count'),
- 'Circle radius':()=>t('Circle radius'),'Rectangle width':()=>t('Rectangle width'),'Rectangle height':()=>t('Rectangle height'),'Outline position X':()=>t('Outline position X'),
+ 'Circle radius':()=>t('Circle radius'),'Rectangle width':()=>t('Rectangle width'),'Rectangle height':()=>t('Rectangle height'),'Teardrop radius':()=>t('Teardrop radius'),'Overhang angle':()=>t('Overhang angle'),'Slot length':()=>t('Slot length'),'Slot width':()=>t('Slot width'),'Corner radius':()=>t('Corner radius'),'Sides':()=>t('Sides'),'Across flats':()=>t('Across flats'),'Across corners':()=>t('Across corners'),'Outline position X':()=>t('Outline position X'),
  'Outline position Y':()=>t('Outline position Y'),'Outline turn':()=>t('Outline turn'),'Outline scale X':()=>t('Outline scale X'),'Outline scale Y':()=>t('Outline scale Y'),'Offset':()=>t('Offset'),
  'Rounded':()=>t('Rounded'),'Text size':()=>t('Text size'),'Module':()=>t('Module'),'Teeth':()=>t('Teeth'),'Pressure angle':()=>t('Pressure angle'),'Backlash':()=>t('Backlash'),
  'Position X':()=>t('Position X'),'Position Y':()=>t('Position Y'),'Position Z':()=>t('Position Z'),'Turn X':()=>t('Turn X'),'Turn Y':()=>t('Turn Y'),'Turn Z':()=>t('Turn Z'),
@@ -389,7 +400,7 @@ function contextOf(doc:CadDocument,node:string,program:CodeProgram,map:CodeSourc
 }
 function numbersOf(context:Context,map:CodeSourceMap,call:CodeCallAst,bindings:ReadonlyMap<string,Quantity>,own:boolean,hole:boolean):ScriptNumber[]{
  const source=context.program.source,line=sourcePosition(source,call.at).line,end=map.end(call);
- return callArguments(call).map(argument=>{
+ return callArguments(call,map).map(argument=>{
   const {scalar}=argument,mapped=mapArgument(context,scalar,bindings);let value:number|undefined;
   try{value=valueOf(context,scalar.text,bindings);}catch{value=undefined;}
   let name=label(argument.label);
@@ -508,6 +519,7 @@ export function editScriptNumber(doc:CadDocument,node:string,edit:ScriptNumberEd
  const scalars:Scalar[]=[...map.declarations.map(d=>d.value)];
  const collect=(value:unknown,depth=0):void=>{if(depth>40||!value||typeof value!=='object')return;if(Array.isArray(value)){for(const item of value)collect(item,depth+1);return;}const record=value as Record<string,unknown>;if(typeof record.text==='string'&&typeof record.at==='number'&&!('name' in record)){scalars.push(record as unknown as Scalar);return;}for(const [key,inner] of Object.entries(record))if(key!=='message')collect(inner,depth+1);};
  for(const call of map.calls)collect(call);
+ for(const prof of map.profiles)collect(prof);
  const within=scalars.find(s=>s.at<=at&&at<s.at+s.text.length);
  const literal=within&&[...literals(within.text,within.at),...(()=>{const p=plainLiteral(within.text,within.at);return p?[p]:[];})()].find(l=>l.at===at);
  if(!within||!literal)throw new Error(t`There is no number at ${edit.site} in the script.`);
