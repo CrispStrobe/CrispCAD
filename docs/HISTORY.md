@@ -11,6 +11,14 @@ Newest first.
 
 ## 2026-12-30
 
+### P51. Land the v122 SDK on CrispWright main
+
+[CrispWright #3057](https://github.com/CrispStrobe/crispwright/pull/3057) pins CrispCAD `2e771b35`
+and the 22 refreshed robot projects. The required source gate and the production browser check
+passed. The landed merge tree matches the verified candidate. The earlier web qualification
+checked all 957 SDK assets, 22 archives, desktop CAD, emulated iPad touch, Quasar's full program
+and Stop/Reset, and the CAD-disabled build.
+
 ### Honor the CLI and MCP time limit for exact work
 
 The exact worker previously stopped after 60 seconds even when the command had a longer time
