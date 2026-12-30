@@ -3,3 +3,4 @@ library/corpus/repos/** -text -whitespace
 library/sources/corpus-selection/** -text -whitespace
 library/evidence/corpus-selection-MIT-LICENSE.txt -text
 library/meshes/corpus-selection/** -text
+tests/fixtures/iges/sample-plate-with-holes.igs -text

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // IGES import as exact bodies: the clean-room IGES reader (packages/exact/src/iges/) turns the
 // fixtures' solids into STEP for the exact kernel; volumes, areas and boxes are checked against
-// analytic values, and the refusals import nothing. Fixtures are original, written by
-// tests/iges-fixture-writer.ts (WRITE_IGES_FIXTURES=1 rewrites tests/fixtures/iges/).
+// analytic values, and the refusals import nothing. WRITE_IGES_FIXTURES=1 rewrites the fixtures
+// from tests/iges-fixture-writer.ts. The external sample is documented in docs/IGES-IMPORT.md.
 import {execFile} from 'node:child_process';
 import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -56,7 +56,7 @@ async function expectSolids(name:string,expected:{volume:number;area:number;min?
 }
 
 describe('fixtures',()=>{
- it('are the files the fixture writer writes',()=>{
+ it('match the fixture writer output for generated fixtures',()=>{
   const all=igesFixtures();
   if(process.env.WRITE_IGES_FIXTURES){mkdirSync(FIXTURES,{recursive:true});for(const [name,f] of Object.entries(all))writeFileSync(join(FIXTURES,name),writeIgesFixture(f));}
   for(const [name,f] of Object.entries(all))expect(readFileSync(join(FIXTURES,name),'utf8'),`${name}: run WRITE_IGES_FIXTURES=1 npx vitest run tests/iges-import.test.ts`).toBe(writeIgesFixture(f));
@@ -85,6 +85,9 @@ describe('solids against analytic values',()=>{
   expect(session.state.document.nodes[session.state.document.roots[0]]).toMatchObject({name:'BOX',color:'#ff0000'});
   expect(bodies[0].brep.text.startsWith('ISO-10303-21;')).toBe(true);
   session.dispose();
+ },120_000);
+ it('imports one plate from a group (402) containing a logically dependent solid (186)',async()=>{
+  await expectSolids('sample-plate-with-holes.igs',[{volume:40000-1280*PI,area:10600+64*PI,min:[0,0,0],max:[80,50,10]}]);
  },120_000);
  it('orients loops written the wrong way round, and keeps a void shell',async()=>{
   await expectSolids('box-brep-reversed-loops.igs',[{volume:6000,area:2200}]);

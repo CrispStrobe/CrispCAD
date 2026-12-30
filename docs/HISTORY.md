@@ -11,6 +11,18 @@ Newest first.
 
 ## 2026-12-30
 
+### P6. Import logically grouped IGES solids
+
+An Open CASCADE 7.7 export put its type 186 solid in a type 402 group and marked the solid as
+logically dependent. The IGES reader skipped the solid because it accepted only independent
+entities as roots. Standalone geometry with logical-dependence status 02 now qualifies as a root.
+Physical-dependence and topology references still prevent duplicate imports.
+
+The unmodified CC0 plate fixture imports as one exact 80 × 50 × 10 mm body with two through-holes.
+It measures 35,978.761 mm³ in volume and 10,801.062 mm² in surface area, matching the analytic
+values. All 19 IGES tests passed, including registry and MCP coverage. The CLI saved the plate
+and reproduced those measures on reopening. [Fixture source and checksum](IGES-IMPORT.md#provenance-clean-room)
+
 ### P41. Recheck USD BRep 1.1.0 and 2.0.0
 
 Ran the elbow union from `tests/exact-kernel-base.test.ts` and the rounded tetrahedron from

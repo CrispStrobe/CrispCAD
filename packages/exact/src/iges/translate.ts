@@ -725,7 +725,7 @@ class Translator{
   if(step.length>MAX_IGES_STEP_CHARS)throw new IgesError(t`The IGES file's solids are larger than ${MAX_IGES_STEP_CHARS/1048576} MiB as STEP.`,'unsupported');
   return {step,bodies:outBodies,report};
  }
- /** Independent entities not referenced by another entity's structure. */
+ /** Standalone entities outside another entity's geometry or topology. */
  private roots():IgesEntity[]{
   const referenced=new Set<number>();
   const mark=(e:IgesEntity,indices:number[])=>{const p=this.params(e);for(const i of indices){const v=igesNumber(p[i]?.text??'');if(Number.isInteger(v)&&v)referenced.add(Math.abs(v));}};
@@ -752,7 +752,9 @@ class Translator{
     }
    }catch{/* reported when the entity itself is read */}
   }
-  return this.file.entities.filter(e=>e.subordinate===0&&!referenced.has(e.de)&&e.type!==124&&e.type!==314&&!this.isDependentKind(e));
+  // IGES 5.3 §2.2.4.4.9.2: logical grouping (02) leaves entities standalone.
+  // Physical dependence (01 or 03) makes an entity part of its parent.
+  return this.file.entities.filter(e=>(e.subordinate===0||e.subordinate===2)&&!referenced.has(e.de)&&e.type!==124&&e.type!==314&&!this.isDependentKind(e));
  }
  private isDependentKind(e:IgesEntity){
   // Topology and boundaries make sense only inside their owners.

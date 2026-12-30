@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Writes small IGES 5.3 files (fixed 80-column ASCII form) for the IGES import tests: original
 // fixtures authored for CrispCAD from the public IGES specification, not taken from any program or
-// corpus. `node --experimental-strip-types`-free: the tests import it, and
-// `tests/fixtures/iges/*.igs` are written from it (see writeFixtures at the end).
+// corpus. The tests import this writer and can regenerate the synthetic fixtures in
+// `tests/fixtures/iges/` with WRITE_IGES_FIXTURES=1.
 
 /** A pointer to the n-th entity of the list (1-based). */
 export type Ref={ref:number};

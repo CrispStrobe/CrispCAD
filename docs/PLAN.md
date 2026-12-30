@@ -86,7 +86,7 @@ joint; a real weighed and timed print against the estimate. **Done when** each m
 
 ### Later
 
-**P6. IGES: remaining coverage.** Real permissively licensed IGES corpus files; open sheets only if the owner wants them. [IGES-IMPORT.md](IGES-IMPORT.md).
+**P6. IGES: remaining coverage.** Broaden the permissively licensed corpus across CAD exporters. Open sheets need an owner decision. [IGES-IMPORT.md](IGES-IMPORT.md).
 
 **P9. kernelCAD converter: what is not converted.** Smaller edge cases only (smooth lofts with point ends or sections out of order, modelled threads — only when a user's model needs them). [KERNELCAD-COVERAGE.md](KERNELCAD-COVERAGE.md#not-converted-yet-planmd-p9).
 
