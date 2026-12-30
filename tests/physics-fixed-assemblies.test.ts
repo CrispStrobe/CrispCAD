@@ -74,8 +74,29 @@ it('freezes a complete component when any member is static and rejects conflicti
  const invalid=fixture();invalid.joints![0].anchorB[0]+=1;await expect(worldFor(invalid)).rejects.toThrow('misaligned');
 });
 
-it('retains each leaf material in added and persisted contacts of a heterogeneous compound',async()=>{
- const doc=fixture();doc.simulation={...defaultSimulationSettings(),groundFriction:.8,groundRestitution:.1};for(const id of doc.roots)doc.nodes[id].transform.position[2]=5;doc.joints=[jointAtWorldFrame(doc,'fixed','left','right',[0,0,5],[0,1,0])];Object.assign(doc.nodes.left.physics!,{friction:.12,restitution:.02});Object.assign(doc.nodes.right.physics!,{friction:.9,restitution:.2});
+it.each([false,true])('retains leaf materials in added and persisted contacts (wide prediction %s)',async(wide)=>{
+ const doc=fixture();
+ doc.simulation={...defaultSimulationSettings(),groundFriction:.8,groundRestitution:.1,selfCollisions:!wide};
+ for(const id of doc.roots)doc.nodes[id].transform.position[2]=5;
+ doc.joints=[jointAtWorldFrame(doc,'fixed','left','right',[0,0,5],[0,1,0])];
+ Object.assign(doc.nodes.left.physics!,{friction:.12,restitution:.02});
+ Object.assign(doc.nodes.right.physics!,{friction:.9,restitution:.2});
+ if(wide){
+  // A separate rig qualifies the world for wide prediction. The
+  // compound still contacts ground through its original leaf materials.
+  for(const [id,y] of [['rail',0],['slide-a',-30],['slide-b',30],['stock',60]] as const){
+   const part=structuredClone(doc.nodes.left);
+   part.id=part.name=id;
+   part.transform.position=[500,y,5];
+   part.physics=defaultPartPhysics();
+   if(id==='rail')part.physics.motion='static';
+   doc.nodes[id]=part;
+   doc.roots.push(id);
+  }
+  for(const id of ['slide-a','slide-b']){
+   doc.joints.push(jointAtWorldFrame(doc,'slider','rail',id,[500,0,5],[1,0,0]));
+  }
+ }
  const seen:{event:string;token:number;friction:number;restitution:number;reduction:boolean}[]=[];
  const observed={...J,ContactListenerJS:function(){const listener=new J.ContactListenerJS();for(const event of ['OnContactAdded','OnContactPersisted']){let callback:(...args:number[])=>void=()=>{};const wrapped=(...args:number[])=>{callback(...args);const a=J.wrapPointer(args[0],J.Body),b=J.wrapPointer(args[1],J.Body),m=J.wrapPointer(args[2],J.ContactManifold),s=J.wrapPointer(args[3],J.ContactSettings),ta=a.GetShape().GetSubShapeUserData(m.mSubShapeID1),tb=b.GetShape().GetSubShapeUserData(m.mSubShapeID2),body=ta?a:b;seen.push({event,token:ta||tb,friction:s.mCombinedFriction,restitution:s.mCombinedRestitution,reduction:body.GetUseManifoldReduction()});};Object.defineProperty(listener,event,{get:()=>wrapped,set:value=>{callback=value;},configurable:true});}return listener;}};
  const world=await worldFor(doc,observed);

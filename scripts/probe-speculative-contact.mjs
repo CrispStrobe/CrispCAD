@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
-// Build the packages first. Compare the same isolated pair in worlds with
-// the production 0.1 mm and 2 mm speculative-contact settings.
+// Build the packages first. Compare the same isolated pair with and without
+// the speculative-contact policy for a distant two-slider mechanism.
+// By default stdout contains the raw JSON measurements. With --check, the
+// report also lists the measured failures and the process exits 1 if any fail.
 import {readFileSync} from 'node:fs';
 import {createGeometryKernel} from '@brickwright/cad-geometry';
 import {createPhysicsWorld,prepareDocumentCollisions} from '@brickwright/cad-physics';
@@ -15,6 +17,58 @@ const velocities={
  hit:[260,0,0],
 };
 const round=x=>Math.round(x*1e6)/1e6;
+const check=process.argv.includes('--check');
+// Allow small floating-point differences in sampled positions and velocities.
+const displacementToleranceMm=.02;
+const speedToleranceMmS=1;
+// The centred hit retains 10% of its incoming X speed, in the opposite direction.
+const reboundToleranceMmS=3;
+
+function distance(a,b){
+ return Math.hypot(...a.map((value,axis)=>value-b[axis]));
+}
+
+function checkCases(cases){
+ const failures=[];
+ for(const {solverHz,gapMm,kind,velocity,modes} of cases){
+  const key={solverHz,gapMm,kind};
+  function recordWorst(metric,tolerance,samples,compare,mechanismPolicyEnabled){
+   const worst=samples.reduce((peak,sample,i)=>{
+    const error=compare(sample,i);
+    return !Number.isFinite(error)||error>peak.error?{timeMs:sample.timeMs,error}:peak;
+   },{error:0});
+   if(!Number.isFinite(worst.error)||worst.error>tolerance){
+    failures.push({...key,mechanismPolicyEnabled,metric,timeMs:worst.timeMs,
+     error:Number.isFinite(worst.error)?round(worst.error):null,tolerance});
+   }
+  }
+
+  for(const {mechanismPolicyEnabled,samples} of modes){
+   if(kind==='hit'){
+    const final=samples.at(-1);
+    const finalX=final.speedMmS[0];
+    const expectedX=-velocity[0]*.1;
+    if(!Number.isFinite(finalX)||Math.abs(finalX-expectedX)>reboundToleranceMmS){
+     failures.push({...key,mechanismPolicyEnabled,metric:'finalXSpeedMmS',timeMs:final.timeMs,
+      actual:finalX,expected:expectedX,tolerance:reboundToleranceMmS});
+    }
+   }else{
+    recordWorst('freeDisplacementErrorMm',displacementToleranceMm,samples,
+     ({timeMs,displacementMm})=>distance(displacementMm,velocity.map(speed=>speed*timeMs/1000)),
+     mechanismPolicyEnabled);
+    recordWorst('freeSpeedErrorMmS',speedToleranceMmS,samples,
+     ({speedMmS})=>distance(speedMmS,velocity),mechanismPolicyEnabled);
+   }
+  }
+
+  const [disabled,enabled]=modes;
+  recordWorst('policyDisplacementDeltaMm',displacementToleranceMm,disabled.samples,
+   ({displacementMm},i)=>distance(displacementMm,enabled.samples[i].displacementMm));
+  recordWorst('policySpeedDeltaMmS',speedToleranceMmS,disabled.samples,
+   ({speedMmS},i)=>distance(speedMmS,enabled.samples[i].speedMmS));
+ }
+ return {passed:failures.length===0,failures};
+}
 
 function makePair(gap,kind){
  const {doc}=compileAssembly({
@@ -57,10 +111,11 @@ for(const solverHz of [200,400]){
    const {bounds:{min,max}}=geometry.bodies.find(b=>b.id==='moving');
    const centre=new Vector3(...min.map((v,i)=>(v+max[i])/2));
    const modes=[];
-   for(const wide of [false,true]){
-    // The distant mechanism has disabled contacts on both joints, and the
-    // slides are parked well apart. Neither touches the isolated pair.
-    const input={...doc,simulation:{...doc.simulation,selfCollisions:!wide}};
+   for(const mechanismPolicyEnabled of [false,true]){
+    // Disabling self-collisions enables the mechanism policy for the distant
+    // sliders. Both joints already disable direct contact and the sliders
+    // are parked well away from the isolated pair.
+    const input={...doc,simulation:{...doc.simulation,selfCollisions:!mechanismPolicyEnabled}};
     const world=await createPhysicsWorld(input,geometry,shapes,{solverHz});
     const samples=[];
     try{
@@ -75,13 +130,20 @@ for(const solverHz of [200,400]){
       });
      }
     }finally{world.dispose();}
-    modes.push({predictionMm:wide?2:.1,samples});
+    // Retain predictionMm for archived reports. It describes the native
+    // candidate search distance for this world, before per-pair validation.
+    modes.push({predictionMm:mechanismPolicyEnabled?2:.1,mechanismPolicyEnabled,samples});
    }
    const peakDeltaMm=Math.max(...modes[0].samples.map(({displacementMm},i)=>
-    Math.hypot(...displacementMm.map((x,axis)=>x-modes[1].samples[i].displacementMm[axis]))));
+    distance(displacementMm,modes[1].samples[i].displacementMm)));
    const yClearanceAtXCrossingMm=kind==='graze'?round(gapMm*velocity[1]/velocity[0]-.25):undefined;
    cases.push({solverHz,gapMm,kind,velocity,yClearanceAtXCrossingMm,peakDeltaMm:round(peakDeltaMm),modes});
   }
  }
 }
-console.log(JSON.stringify({bodies:['moving','wall'],cases},null,2));
+const report={bodies:['moving','wall'],cases};
+if(check){
+ report.check=checkCases(cases);
+ if(!report.check.passed)process.exitCode=1;
+}
+console.log(JSON.stringify(report,null,2));

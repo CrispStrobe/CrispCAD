@@ -57,6 +57,15 @@ manufactured-mechanism accuracy.
   handle and native default material for contact callbacks. Compound contacts
   still select the leaf by its native token, and the same friction and
   restitution formulas apply to ground and preview objects.
+- With internal collisions disabled, a connected mechanism with at least
+  two sliders can use a 2 mm speculative window against loose dynamic
+  stock. Jolt searches at the wider distance in those worlds. The adapter
+  admits separated candidates past 0.1 mm only between the stock and a
+  moving body in a qualifying mechanism. It validates each candidate in a
+  narrow pair, including the leaves of a compound. Actual impact candidates
+  from continuous collision detection (CCD) have nonnegative depth.
+  The native broad phase, manifold face clipping and the CCD secondary-touch
+  query still use the world-wide search distance.
 - Hinge presets contain separate leaves and a pin, local joint frames, angular
   limits, a hinge constraint and a fixed pin connection. Inserting, duplicating,
   deleting, saving and reopening retain/remap the relevant references.

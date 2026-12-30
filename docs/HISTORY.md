@@ -9,6 +9,26 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-30
+
+### Scope speculative contact admission to slider mechanisms
+
+Jolt can still find candidates within 2 mm in a qualifying world.
+The CAD adapter only admits the wider candidates between moving
+parts in a connected mechanism with two or more sliders and loose
+dynamic stock. It admits unrelated speculative candidates up to
+0.1 mm and retains real CCD hits. Compound material tests now cover
+both ordinary and wide-search worlds.
+
+The [24-case probe](ROBOT-REDESIGN.md#contact-prediction-outside-the-mechanism)
+failed 28 checks on the old adapter and passed with both scalar and
+SIMD Jolt after filtering. All six full robot cycles and 135 focused
+tests passed. The focused set includes Vector at 200 and 400 Hz.
+Hermes's largest paired crate height difference fell from 0.98 to
+0.12 mm. A separate fast-impact control reproduced the native
+secondary-touch query's one-step restitution delay when a nearby
+wall is within the world-wide search window.
+
 ## 2026-12-29
 
 ### Six robot cycle checks and Atlas front support

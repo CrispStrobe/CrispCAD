@@ -123,24 +123,6 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
   gravityScale=scale;
  }
  setGravity(1);
- const tuning=new J.PhysicsSettings();
- tuning.mDeterministicSimulation=true;tuning.mUseBodyPairContactCache=false;tuning.mAllowSleeping=false;
- tuning.mManifoldTolerance=.00001;tuning.mContactPointPreserveLambdaMaxDistSq=.00000001;
- tuning.mPenetrationSlop=.00002;tuning.mSpeculativeContactDistance=.0001;
- // Two closing slides or a moving gantry can cover more than a millimetre
- // relative to loose stock in a controller tick. Predict these contacts
- // before deep overlap can give a thin convex piece the wrong normal.
- // Keep the 0.02 mm penetration allowance and continuous collision casts.
- if(sceneSettings.selfCollisions===false&&doc.joints){
-  const sliders=doc.joints.filter(j=>j.kind==='slider');
-  if(sliders.length>=2){
-   const linked=new Set(doc.joints.flatMap(j=>[j.bodyA,j.bodyB]));
-   const loose=meshes.some(({id})=>!linked.has(id)&&id!==fixedBase&&doc.nodes[id].physics?.motion!=='static'&&doc.nodes[id].physics?.collisionMode!=='none');
-   if(loose)tuning.mSpeculativeContactDistance=.002;
-  }
- }
- tuning.mMinVelocityForRestitution=.1;tuning.mNumVelocitySteps=20;tuning.mNumPositionSteps=8;
- system.SetPhysicsSettings(tuning);J.destroy(tuning);
  const bodyMass=new Map<string,number>();let grab:{id:string;local:number[];target:Vec3}|undefined;
  const quaternionPoint=(p:number[],q:number[])=>{const [x,y,z,w]=q,[a,b,c]=p,u=2*(y*c-z*b),v=2*(z*a-x*c),t=2*(x*b-y*a);return [a+w*u+y*t-z*v,b+w*v+z*u-x*t,c+w*t+x*v-y*u];};
  const ownedBodies:any[]=[],byId=new Map<string,any>(),constraints=new Map<string,any>();let disposed=false,elapsed=0,contactListener:any,partFilter:any;
@@ -339,6 +321,35 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
  const servoRoot=(id:string):string=>{const p=servoParents.get(id)!;if(p===id)return id;const r=servoRoot(p);servoParents.set(id,r);return r;};
  const servoComponent=(id:string)=>servoRoot(fixedRoot(id));
  for(const joint of doc.joints??[])servoParents.set(servoComponent(joint.bodyB),servoComponent(joint.bodyA));
+ // The wider search helps two fast sliders handle loose stock. Count
+ // sliders in each mechanism, so independent single-axis rigs cannot
+ // turn it on for one another.
+ const normalPredictionM=.0001;
+ const wideComponents=new Set<string>(),looseStock=new Set<string>();
+ if(sceneSettings.selfCollisions===false&&doc.joints){
+  const oneSlider=new Set<string>();
+  for(const joint of doc.joints){
+   if(joint.kind!=='slider')continue;
+   const component=servoComponent(joint.bodyA);
+   if(oneSlider.has(component))wideComponents.add(component);
+   else oneSlider.add(component);
+  }
+  if(wideComponents.size){
+   const linked=new Set(doc.joints.flatMap(j=>[j.bodyA,j.bodyB]));
+   for(const {id} of meshes){
+    const physics=doc.nodes[id].physics;
+    if(!linked.has(id)&&id!==fixedBase&&physics?.motion!=='static'&&physics?.collisionMode!=='none')looseStock.add(id);
+   }
+  }
+ }
+ const widePrediction=looseStock.size>0;
+ const predictionRoles=new Map<number,'mechanism'|'stock'>();
+ const tuning=new J.PhysicsSettings();
+ tuning.mDeterministicSimulation=true;tuning.mUseBodyPairContactCache=false;tuning.mAllowSleeping=false;
+ tuning.mManifoldTolerance=.00001;tuning.mContactPointPreserveLambdaMaxDistSq=.00000001;
+ tuning.mPenetrationSlop=.00002;tuning.mSpeculativeContactDistance=widePrediction ? .002 : normalPredictionM;
+ tuning.mMinVelocityForRestitution=.1;tuning.mNumVelocitySteps=20;tuning.mNumPositionSteps=8;
+ system.SetPhysicsSettings(tuning);J.destroy(tuning);
  const positionAxes=(doc.joints??[]).filter(j=>j.kind==='hinge'&&j.limits);
  const serialComponents=new Set(positionAxes.filter(a=>positionAxes.some(b=>a.id!==b.id&&fixedRoot(a.bodyB)===fixedRoot(b.bodyA))).map(j=>servoComponent(j.bodyA)));
  const tunedComponents=new Set<string>();
@@ -437,6 +448,10 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    ownedBodies.push(body);byId.set(id,body);
    if(tracked&&!body.IsStatic())tracked.set(body,bodyPoseSample(body));
    if(mass)bodyMass.set(id,mass.massKg);
+   if(widePrediction&&dynamic){
+    if(looseStock.has(id))predictionRoles.set(J.getPointer(body),'stock');
+    else if(assemblies.has(id)&&wideComponents.has(servoComponent(id)))predictionRoles.set(J.getPointer(body),'mechanism');
+   }
    if(usePartMaterials)contactBodies.set(J.getPointer(body),{
     compound:meshIndex.has(id)?body.GetShape():undefined,
     friction:body.GetFriction(),restitution:body.GetRestitution(),
@@ -583,8 +598,21 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
    // contact rejection still performs expensive shaft/bore collision queries.
    partFilter=new J.PartPairSimShapeFilter();for(const mesh of meshes){const token=meshIndex.get(mesh.id)!+1;partFilter.SetColliderPart(byId.get(mesh.id).GetID(),token,token);}const paired=new Set<string>();
    for(const joint of doc.joints??[]){const a=fixedRoot(joint.bodyA),b=fixedRoot(joint.bodyB);if(a===b)continue;const key=pairKey(a,b),bodyA=byId.get(a).GetID(),bodyB=byId.get(b).GetID();if(!paired.has(key)){partFilter.AddBodyPair(bodyA,bodyB,false);paired.add(key);}partFilter.AddPartPair(bodyA,bodyB,meshIndex.get(joint.bodyA)!+1,meshIndex.get(joint.bodyB)!+1);}system.SetSimShapeFilter(partFilter);
+  }
+  if(usePartMaterials||widePrediction){
    contactListener=new J.ContactListenerJS();
-   contactListener.OnContactValidate=()=>J.ValidateResult_AcceptAllContactsForThisBodyPair;
+   contactListener.OnContactValidate=(a:number,b:number,_base:number,result:number)=>{
+    if(!widePrediction)return J.ValidateResult_AcceptAllContactsForThisBodyPair;
+    const left=predictionRoles.get(a),right=predictionRoles.get(b);
+    if((left==='mechanism'&&right==='stock')||(left==='stock'&&right==='mechanism')){
+     return J.ValidateResult_AcceptAllContactsForThisBodyPair;
+    }
+    // Discrete results report negative penetration for separated shapes.
+    // CCD hit depths are nonnegative. Check every narrow-pair candidate
+    // because one compound can have both touching and separated leaves.
+    const {mPenetrationDepth}=J.wrapPointer(result,J.CollideShapeResult);
+    return mPenetrationDepth<-normalPredictionM?J.ValidateResult_RejectContact:J.ValidateResult_AcceptContact;
+   };
    const material=(pointer:number,subShape:any)=>{
     const body=contactBodies.get(pointer)!;
     if(!body.compound)return body;
@@ -592,6 +620,7 @@ export async function createPhysicsWorld(document:CadDocument|PhysicsDocument,re
     return materialByToken[token-1]??body;
    };
    const contact=(a:number,b:number,manifold:number,settings:number)=>{
+    if(!usePartMaterials)return;
     const m=J.wrapPointer(manifold,J.ContactManifold);
     const p=material(a,m.mSubShapeID1),q=material(b,m.mSubShapeID2);
     const s=J.wrapPointer(settings,J.ContactSettings);

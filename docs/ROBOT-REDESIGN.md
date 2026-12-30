@@ -107,7 +107,10 @@ The 28 December test run exposed three mechanisms whose contacts changed with th
 
 The first Titan check ended at 250 ms. With the indexer still turning at 4.5 rad/s and both jaws commanded to close at 120 mm/s with a 25 N limit, the stock left the pilot at 260 ms at 200 Hz and by 250 ms at 400 Hz. On Cyclone the issue was visible before the end of the sweep. In the 200 Hz trace the reported paddle contact depth jumped from about 0.005 to 12.13 mm in one step at 90 ms. The puck centre rose from 6 to 10.28 mm despite nearly zero vertical velocity. That jump is consistent with the solver correcting a deep overlap.
 
-Increasing solver iterations, adjusting convex radii and taking smaller steps did not reliably resolve both problems. In `5205377e` the solver looks for approaching contacts within 2 mm in scenes with self-collision disabled, at least two sliders and a loose dynamic part. Two closing jaws alone can cover 1.2 mm relative to one another in 5 ms. This is a world-wide prediction distance. It also applies to custom scenes matching those conditions. Other scenes keep 0.1 mm. Continuous collision detection and the 0.02 mm penetration allowance stay in place.
+Increasing solver iterations, adjusting convex radii and taking smaller steps did not reliably resolve both problems. In `5205377e` the solver looks for approaching contacts within 2 mm in scenes with self-collision disabled, at least two sliders and a loose dynamic part. Two closing jaws alone can cover 1.2 mm relative to one another in 5 ms. This is a world-wide prediction distance. It also applies to custom scenes matching those conditions. See the
+[later pair filter](#contact-prediction-outside-the-mechanism) for
+how the adapter limits admitted contacts. Continuous collision
+detection uses the 0.02 mm penetration allowance.
 
 Titan and Cyclone were the two scenes tested in that solver change.
 The catalogue audit for the full-cycle review found four matches for the
@@ -203,21 +206,34 @@ vertical difference during the cycle was 0.98 mm.
 
 ### Contact prediction outside the mechanism
 
-Run `node scripts/probe-speculative-contact.mjs` to test the scene-wide
-prediction distance. A box moves past a wall while two parked sliders
-sit 500 mm away. The direct hit aims at the centre of the wall. The
-graze clears the wall's side before closing the forward gap. A third
-run moves the wall out of the way. Each run compares the 0.1 and 2 mm
-settings and measures the motion of the box centre.
+Run `node scripts/probe-speculative-contact.mjs --check` to compare
+an isolated box and wall with and without a qualifying two-slider
+mechanism 500 mm away. The direct hit aims at the centre of the wall.
+The graze clears the wall's side before closing the forward gap.
+The free-path control moves the wall away. The report retains all
+24 cases and their position and velocity samples at 200 and 400 Hz.
 
-At a 0.8 mm forward gap, the graze has 1.44 mm of side clearance by
-the time its forward edge would reach the wall. At 200 Hz, the
-2 mm setting slowed the forward speed from 260 to 162.2 mm/s and
-changed the centre path by 3.16 mm over 30 ms. The 400 Hz run only
-showed this effect at the tighter 0.2 mm gap. All clear controls
-agreed between settings. The direct hit rebounded at about 26 mm/s
-under both settings, with a different contact step.
+With the original world-wide policy, a 0.8 mm forward gap led to a
+false contact at 200 Hz, although the graze had 1.44 mm of side
+clearance when its forward edge would reach the wall. The wider
+window slowed the box from 260 to 162.2 mm/s along X and changed its
+path by 3.16 mm over 30 ms. The same effect occurred at a 0.2 mm
+gap at both rates.
 
-The current setting still has a measurable role in the Titan and
-Cyclone checks above. The probe records a case for testing a future
-pair-specific solution.
+The adapter now allows the longer speculative contacts only between
+loose stock and moving bodies in a connected mechanism with at least
+two sliders. Unrelated pairs reject separated contact candidates
+beyond 0.1 mm. This takes place before Jolt builds the manifold.
+Titan, Cyclone and Hermes still pass their loaded cycles at both
+rates. Hermes's largest cross-rate crate height difference in that
+cycle fell from 0.98 to 0.12 mm.
+
+The gate checks that the graze and free-path controls follow their
+analytic paths, the direct hits rebound at about 26 mm/s, and
+changing the distant mechanism's policy preserves the traces within
+0.02 mm and 1 mm/s. The native search, face clipping and secondary
+CCD touch query retain the scene-wide distance. In a separate
+2,400 mm/s direct hit with a parallel wall 1 mm away, the secondary
+query delayed the bounce by one step when the distant mechanism
+enabled the wider search. See the
+[Jolt adapter contract](PHYSICS.md#implementation).

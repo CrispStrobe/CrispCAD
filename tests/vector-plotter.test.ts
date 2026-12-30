@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import {beforeAll,expect,it} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {Quaternion,Vector3} from 'three';
 import initJolt from 'jolt-physics/debug-wasm-compat';
 import {createGeometryKernel,exportSTL,checkModelLibrarySTL} from '@brickwright/cad-geometry';
 import type {GeometryKernel} from '@brickwright/cad-geometry';
@@ -73,25 +74,28 @@ for(const part of Object.keys(vectorPlotterPartPrograms) as VectorPlotterPart[])
  });
 }
 
-it('drives Y gantry A, X carriage B, stylus servo C, and sweeps token in Jolt physics simulation',async()=>{
+it('sweeps the token across the bed at 200 and 400 Hz',async()=>{
  const doc=createVectorPlotterDocument();
  const geometry=kernel.evaluate(doc);
  const prepared=await prepareDocumentCollisions(doc,geometry,kernel);
- const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.6,groundRestitution:.05});
- try{
-  const t0=world.pose('token').positionMm;
-
-  world.setSliderMotor('y-axis-a',180,25);
-  world.setSliderMotor('x-axis-b',120,25);
-  world.setHingeMotor('pen-c',4.0,.25);
-  for(let i=0;i<30;i++)world.step(.005);
-
-  const t1=world.pose('token').positionMm;
-  expect(world.sliderPosition('y-axis-a')).toBeGreaterThan(10);
-  expect(world.sliderPosition('x-axis-b')).toBeGreaterThan(8);
-  expect(Math.abs(world.hingeAngle('pen-c')*180/Math.PI)).toBeGreaterThan(8);
-  expect(Math.hypot(t1[0]-t0[0],t1[1]-t0[1])).toBeGreaterThan(4);
- }finally{
-  world.dispose();
+ const centre=localToWorldPoint([0,0,5],doc.nodes.token.transform);
+ for(const solverHz of [200,400]){
+  const world=await createPhysicsWorld(doc,geometry,prepared,{J,ground:true,groundFriction:.6,groundRestitution:.05,solverHz});
+  const token=()=>{
+   const pose=world.pose('token');
+   return new Vector3(...centre).applyQuaternion(new Quaternion(...pose.quaternion)).add(new Vector3(...pose.positionMm));
+  };
+  try{
+   const start=token();
+   world.setSliderMotor('y-axis-a',180,25);
+   world.setSliderMotor('x-axis-b',120,25);
+   world.setHingeMotor('pen-c',4.0,.25);
+   for(let i=0;i<.15*solverHz;i++)world.step();
+   const end=token(),label=`${solverHz} Hz`;
+   expect(world.sliderPosition('y-axis-a'),label).toBeGreaterThan(10);
+   expect(world.sliderPosition('x-axis-b'),label).toBeGreaterThan(8);
+   expect(Math.abs(world.hingeAngle('pen-c')*180/Math.PI),label).toBeGreaterThan(8);
+   expect(Math.hypot(end.x-start.x,end.y-start.y),label).toBeGreaterThan(4);
+  }finally{world.dispose();}
  }
 },420000);
