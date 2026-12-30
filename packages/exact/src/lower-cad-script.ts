@@ -139,6 +139,69 @@ function orientProfileUp(k: ExactKernel, c: ExactProfile): ExactProfile {
   );
   return k.profile.intersect(frame, c);
 }
+/** If `p` is a circular disk (possibly translated, rotated, or uniformly scaled), return its radius and center. */
+function profileDisk(p: CodeProfile): { radius: number; center: Vec2 } | undefined {
+  switch (p.kind) {
+    case 'circle':
+      circular('circle2d', p.segments);
+      return { radius: p.radius, center: [0, 0] };
+    case 'move': {
+      const inner = profileDisk(p.profile);
+      return inner && { radius: inner.radius, center: [inner.center[0] + p.vector[0], inner.center[1] + p.vector[1]] };
+    }
+    case 'rotate': {
+      const inner = profileDisk(p.profile);
+      if (!inner) return undefined;
+      const a = p.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      return { radius: inner.radius, center: [c * inner.center[0] - s * inner.center[1], s * inner.center[0] + c * inner.center[1]] };
+    }
+    case 'scale': {
+      const [sx, sy] = p.vector;
+      if (Math.abs(Math.abs(sx) - Math.abs(sy)) > 1e-9 * Math.max(1, Math.abs(sx), Math.abs(sy))) return undefined;
+      const inner = profileDisk(p.profile);
+      return inner && { radius: inner.radius * Math.abs(sx), center: [inner.center[0] * sx, inner.center[1] * sy] };
+    }
+    case 'affine': {
+      const [m0, m1, m2, m3, m4, m5] = p.matrix, n0 = Math.hypot(m0, m3), n1 = Math.hypot(m1, m4);
+      if (Math.abs(m0 * m1 + m3 * m4) > 1e-9 * n0 * n1 || Math.abs(n0 - n1) > 1e-9 * Math.max(1, n0, n1)) return undefined;
+      const inner = profileDisk(p.profile);
+      return inner && {
+        radius: inner.radius * n0,
+        center: [m0 * inner.center[0] + m1 * inner.center[1] + m2, m3 * inner.center[0] + m4 * inner.center[1] + m5],
+      };
+    }
+    default: return undefined;
+  }
+}
+/** If `p` is an axis-aligned rectangle (possibly moved, scaled, or turned by a multiple of 90 deg), return its size and center. */
+function axisRect(p: CodeProfile): { size: Vec2; center: Vec2 } | undefined {
+  switch (p.kind) {
+    case 'rectangle': return { size: [p.size[0], p.size[1]], center: p.center ? [0, 0] : [p.size[0] / 2, p.size[1] / 2] };
+    case 'move': {
+      const inner = axisRect(p.profile);
+      return inner && { size: inner.size, center: [inner.center[0] + p.vector[0], inner.center[1] + p.vector[1]] };
+    }
+    case 'scale': {
+      const inner = axisRect(p.profile);
+      return inner && {
+        size: [inner.size[0] * Math.abs(p.vector[0]), inner.size[1] * Math.abs(p.vector[1])],
+        center: [inner.center[0] * p.vector[0], inner.center[1] * p.vector[1]],
+      };
+    }
+    case 'rotate': {
+      const turns = Math.round(p.angle / 90);
+      if (Math.abs(p.angle - turns * 90) > 1e-9) return undefined;
+      const inner = axisRect(p.profile);
+      if (!inner) return undefined;
+      const a = turns * Math.PI / 2, c = Math.round(Math.cos(a)), s = Math.round(Math.sin(a));
+      return {
+        size: Math.abs(turns) % 2 === 1 ? [inner.size[1], inner.size[0]] : inner.size,
+        center: [c * inner.center[0] - s * inner.center[1], s * inner.center[0] + c * inner.center[1]],
+      };
+    }
+    default: return undefined;
+  }
+}
 function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
   switch (p.kind) {
     case 'empty': return null;
@@ -175,7 +238,39 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
       return c && k.profile.offset(c, p.distance, p.round);
     }
     case 'text': return textProfile(k, p);
-    case 'minkowski': return unsupported('minkowski2d has no exact lowering (planar Minkowski sums of curved profiles are not exposed by this kernel adapter).');
+    case 'minkowski': {
+      if (!p.profiles.length || p.profiles.some(c => c.kind === 'empty')) return null;
+      let diskRadius = 0, tx = 0, ty = 0;
+      const others: CodeProfile[] = [];
+      for (const child of p.profiles) {
+        const disk = profileDisk(child);
+        if (disk) { diskRadius += disk.radius; tx += disk.center[0]; ty += disk.center[1]; }
+        else others.push(child);
+      }
+      if (!others.length) {
+        if (!(diskRadius > 0)) return null;
+        const c = k.profile.circle(diskRadius);
+        return tx || ty ? k.profile.translate(c, [tx, ty]) : c;
+      }
+      if (others.length === 1) {
+        const base = lowerProfile(k, others[0]);
+        if (!base) return null;
+        const grown = diskRadius > 0 ? k.profile.offset(base, diskRadius, true) : base;
+        return tx || ty ? k.profile.translate(grown, [tx, ty]) : grown;
+      }
+      const rects = others.map(axisRect);
+      if (rects.every((r): r is NonNullable<typeof r> => !!r)) {
+        const w = rects.reduce((s, r) => s + r.size[0], 0);
+        const d = rects.reduce((s, r) => s + r.size[1], 0);
+        const cx = rects.reduce((s, r) => s + r.center[0], tx);
+        const cy = rects.reduce((s, r) => s + r.center[1], ty);
+        if (!(w > 0 && d > 0)) return null;
+        const rect = k.profile.rectangle(w, d, true);
+        const grown = diskRadius > 0 ? k.profile.offset(rect, diskRadius, true) : rect;
+        return cx || cy ? k.profile.translate(grown, [cx, cy]) : grown;
+      }
+      return unsupported('minkowski2d has no exact lowering (planar Minkowski sums of curved profiles are not exposed by this kernel adapter).');
+    }
     case 'union': case 'subtract': case 'intersect': case 'hull': {
       const children = p.profiles.map(c => lowerProfile(k, c));
       const present = children.filter((c): c is ExactProfile => c !== null);
@@ -191,20 +286,92 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
 }
 
 // ---- hull ----
-interface HullLeaves { points: Vec3[]; spheres: { centre: Vec3; radius: number }[] }
-/** Vertices of a polygonal profile (no arcs), for hulls of extrusions. */
-function profilePoints(p: CodeProfile): [number, number][] {
+type SlabLeaf =
+  | { kind: 'cylinder'; m: M34; radius: number; height: number; segments: number }
+  | { kind: 'box'; m: M34; size: Vec3 }
+  | { kind: 'profile'; m: M34; height: number; profile: CodeProfile };
+interface HullLeaves {
+  points: Vec3[];
+  spheres: { centre: Vec3; radius: number }[];
+  slabs: SlabLeaf[];
+  hasCurvedPrism: boolean;
+  hasNonSlab: boolean;
+}
+/** Vertices of a polygonal profile (no arcs), or null when the profile is curved. */
+function straightProfilePoints(p: CodeProfile): [number, number][] | null {
   switch (p.kind) {
-    case 'polygon': if (p.arcs) unsupported('hull of an extruded outline with arcs has no exact lowering (only straight-edged profiles).'); return p.contours.flat() as [number, number][];
+    case 'polygon': return p.arcs ? null : (p.contours.flat() as [number, number][]);
     case 'rectangle': { const [w, h] = p.size, x0 = p.center ? -w / 2 : 0, y0 = p.center ? -h / 2 : 0; return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]]; }
-    case 'move': return profilePoints(p.profile).map(([x, y]) => [x + p.vector[0], y + p.vector[1]]);
-    case 'scale': return profilePoints(p.profile).map(([x, y]) => [x * p.vector[0], y * p.vector[1]]);
-    case 'rotate': { const a = p.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return profilePoints(p.profile).map(([x, y]) => [c * x - s * y, s * x + c * y]); }
-    case 'affine': { const m = p.matrix; return profilePoints(p.profile).map(([x, y]) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]]); }
-    case 'union': case 'hull': return p.profiles.flatMap(profilePoints);
+    case 'move': { const pts = straightProfilePoints(p.profile); return pts && pts.map(([x, y]) => [x + p.vector[0], y + p.vector[1]]); }
+    case 'scale': { const pts = straightProfilePoints(p.profile); return pts && pts.map(([x, y]) => [x * p.vector[0], y * p.vector[1]]); }
+    case 'rotate': { const pts = straightProfilePoints(p.profile); if (!pts) return null; const a = p.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a); return pts.map(([x, y]) => [c * x - s * y, s * x + c * y]); }
+    case 'affine': { const pts = straightProfilePoints(p.profile); if (!pts) return null; const m = p.matrix; return pts.map(([x, y]) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]]); }
+    case 'union': case 'hull': {
+      const out: [number, number][] = [];
+      for (const child of p.profiles) { const pts = straightProfilePoints(child); if (!pts) return null; out.push(...pts); }
+      return out;
+    }
     case 'empty': return [];
-    default: return unsupported(`hull of an extruded '${p.kind}' profile has no exact lowering (only straight-edged profiles).`);
+    default: return null;
   }
+}
+function canonicalAxis(v: Vec3): Vec3 | null {
+  const len = Math.hypot(v[0], v[1], v[2]);
+  if (!(len > 1e-12)) return null;
+  const u: Vec3 = [v[0] / len, v[1] / len, v[2] / len];
+  if (Math.abs(u[2]) > 1 - 1e-9) return [0, 0, 1];
+  for (let i = 0; i < 3; i++) if (Math.abs(u[i]) > 1e-9) return u[i] < 0 ? [-u[0], -u[1], -u[2]] : u;
+  return u;
+}
+function slabBasis(axis: Vec3): { u: Vec3; v: Vec3 } {
+  if (Math.abs(axis[2]) > 1 - 1e-9) return { u: [1, 0, 0], v: [0, 1, 0] };
+  const ref: Vec3 = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
+  const u = unit3(cross3(ref, axis));
+  return { u, v: cross3(axis, u) };
+}
+function projectSlabLeaf(leaf: SlabLeaf, axis: Vec3, u: Vec3, v: Vec3): { zMin: number; zMax: number; profile: CodeProfile } | null {
+  const m = leaf.m;
+  const cols: Vec3[] = [[m[0], m[4], m[8]], [m[1], m[5], m[9]], [m[2], m[6], m[10]]];
+  const lens = cols.map(c => Math.hypot(c[0], c[1], c[2]));
+  if (lens.some(l => !(l > 1e-12))) return null;
+  if (leaf.kind === 'cylinder') {
+    if (Math.abs(dot3(cols[2], axis)) < (1 - 1e-7) * lens[2]) return null;
+    if (Math.abs(dot3(cols[0], axis)) > 1e-7 * lens[0] || Math.abs(dot3(cols[1], axis)) > 1e-7 * lens[1]) return null;
+    if (Math.abs(dot3(cols[0], cols[1])) > 1e-7 * lens[0] * lens[1]) return null;
+    if (Math.abs(lens[0] - lens[1]) > 1e-7 * Math.max(lens[0], lens[1])) return null;
+    const center = apply(m, [0, 0, 0]), wc = dot3(center, axis), hh = lens[2] * leaf.height / 2;
+    const cx = dot3(center, u), cy = dot3(center, v);
+    const circle: CodeProfile = { kind: 'circle', radius: leaf.radius * lens[0], segments: leaf.segments };
+    return { zMin: wc - hh, zMax: wc + hh, profile: cx || cy ? { kind: 'move', vector: [cx, cy], profile: circle } : circle };
+  }
+  if (leaf.kind === 'box') {
+    const kIdx = cols.findIndex((c, i) => Math.abs(dot3(c, axis)) > (1 - 1e-7) * lens[i]);
+    if (kIdx < 0) return null;
+    const [a, b] = [0, 1, 2].filter(i => i !== kIdx);
+    if (Math.abs(dot3(cols[a], axis)) > 1e-7 * lens[a] || Math.abs(dot3(cols[b], axis)) > 1e-7 * lens[b]) return null;
+    const center = apply(m, [0, 0, 0]), wc = dot3(center, axis), hh = lens[kIdx] * leaf.size[kIdx] / 2;
+    const cx = dot3(center, u), cy = dot3(center, v);
+    const da: Vec2 = [dot3(cols[a], u) * leaf.size[a] / 2, dot3(cols[a], v) * leaf.size[a] / 2];
+    const db: Vec2 = [dot3(cols[b], u) * leaf.size[b] / 2, dot3(cols[b], v) * leaf.size[b] / 2];
+    const cross2 = da[0] * db[1] - da[1] * db[0];
+    if (Math.abs(cross2) <= 1e-12) return null;
+    const s = cross2 < 0 ? -1 : 1;
+    const corners: [number, number][] = [
+      [cx - da[0] - s * db[0], cy - da[1] - s * db[1]],
+      [cx + da[0] - s * db[0], cy + da[1] - s * db[1]],
+      [cx + da[0] + s * db[0], cy + da[1] + s * db[1]],
+      [cx - da[0] + s * db[0], cy - da[1] + s * db[1]],
+    ];
+    return { zMin: wc - hh, zMax: wc + hh, profile: { kind: 'polygon', contours: [corners] } };
+  }
+  // leaf.kind === 'profile'
+  if (Math.abs(dot3(cols[2], axis)) < (1 - 1e-7) * lens[2]) return null;
+  if (Math.abs(dot3(cols[0], axis)) > 1e-7 * lens[0] || Math.abs(dot3(cols[1], axis)) > 1e-7 * lens[1]) return null;
+  if (Math.abs(dot3(cols[0], cols[1])) > 1e-7 * lens[0] * lens[1]) return null;
+  const p0 = apply(m, [0, 0, 0]), p1 = apply(m, [0, 0, leaf.height]);
+  const w0 = dot3(p0, axis), w1 = dot3(p1, axis);
+  const m2d = [dot3(cols[0], u), dot3(cols[1], u), dot3(p0, u), dot3(cols[0], v), dot3(cols[1], v), dot3(p0, v)];
+  return { zMin: Math.min(w0, w1), zMax: Math.max(w0, w1), profile: { kind: 'affine', matrix: m2d, profile: leaf.profile } };
 }
 function collectHull(shape: CodeShape, m: M34, out: HullLeaves): void {
   const linear = (next: M34, child: CodeShape) => collectHull(child, mul(m, next), out);
@@ -221,16 +388,39 @@ function collectHull(shape: CodeShape, m: M34, out: HullLeaves): void {
     case 'box': {
       const [x, y, z] = shape.size.map(v => v / 2);
       for (const sx of [-x, x]) for (const sy of [-y, y]) for (const sz of [-z, z]) out.points.push(apply(m, [sx, sy, sz]));
+      out.slabs.push({ kind: 'box', m, size: shape.size });
       return;
     }
-    case 'polyhedron': for (const p of shape.points) out.points.push(apply(m, p)); return;
-    case 'extrude': for (const [x, y] of shape.points) for (const z of [0, shape.height]) out.points.push(apply(m, [x, y, z])); return;
+    case 'cylinder': {
+      circular('cylinder', shape.segments);
+      out.hasCurvedPrism = true;
+      out.slabs.push({ kind: 'cylinder', m, radius: shape.radius, height: shape.height, segments: shape.segments });
+      return;
+    }
+    case 'polyhedron':
+      out.hasNonSlab = true;
+      for (const p of shape.points) out.points.push(apply(m, p));
+      return;
+    case 'extrude':
+      for (const [x, y] of shape.points) for (const z of [0, shape.height]) out.points.push(apply(m, [x, y, z]));
+      out.slabs.push({ kind: 'profile', m, height: shape.height, profile: { kind: 'polygon', contours: [shape.points] } });
+      return;
     case 'profile-extrude': {
       if (shape.twist !== 0) unsupported('hull of a twisted extrusion has no exact lowering.');
-      for (const [x, y] of profilePoints(shape.profile)) {
-        out.points.push(apply(m, [x, y, 0]));
-        out.points.push(apply(m, [x * shape.scaleTop[0], y * shape.scaleTop[1], shape.height]));
+      const untapered = shape.scaleTop[0] === 1 && shape.scaleTop[1] === 1;
+      const straight = straightProfilePoints(shape.profile);
+      if (straight) {
+        for (const [x, y] of straight) {
+          out.points.push(apply(m, [x, y, 0]));
+          out.points.push(apply(m, [x * shape.scaleTop[0], y * shape.scaleTop[1], shape.height]));
+        }
+        if (untapered) out.slabs.push({ kind: 'profile', m, height: shape.height, profile: shape.profile });
+        else out.hasNonSlab = true;
+        return;
       }
+      if (!untapered) unsupported('hull of a tapered curved extrusion has no exact lowering.');
+      out.hasCurvedPrism = true;
+      out.slabs.push({ kind: 'profile', m, height: shape.height, profile: shape.profile });
       return;
     }
     case 'sphere': {
@@ -240,12 +430,40 @@ function collectHull(shape: CodeShape, m: M34, out: HullLeaves): void {
       out.spheres.push({ centre: apply(m, [0, 0, 0]), radius: shape.radius * cols[0] });
       return;
     }
-    default: unsupported(`hull of '${shape.kind}' has no exact lowering (supported: polyhedral solids, or equal spheres at the corners of a box).`);
+    default: unsupported(`hull of '${shape.kind}' has no exact lowering (supported: polyhedral solids, co-planar parallel cylinders/prisms, or equal spheres at the corners of a box).`);
   }
 }
-function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], prefix?: string): ExactSolid | null {
-  const leaves: HullLeaves = { points: [], spheres: [] };
+function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], extent: (p: CodeProfile) => { min: readonly number[]; max: readonly number[] } | undefined, prefix?: string): ExactSolid | null {
+  const leaves: HullLeaves = { points: [], spheres: [], slabs: [], hasCurvedPrism: false, hasNonSlab: false };
   for (const s of shapes) collectHull(s, IDENTITY, leaves);
+  if (leaves.hasCurvedPrism) {
+    if (leaves.spheres.length || leaves.hasNonSlab || !leaves.slabs.length) {
+      unsupported('hull mixing curved prisms with spheres or non-planar solids has no exact lowering.');
+    }
+    const seed = leaves.slabs.find(s => s.kind !== 'box')!;
+    const axis = canonicalAxis([seed.m[2], seed.m[6], seed.m[10]]);
+    if (!axis) return invalid('Hull prism has singular transform.');
+    const { u, v } = slabBasis(axis);
+    const projected = leaves.slabs.map(leaf => projectSlabLeaf(leaf, axis, u, v));
+    if (projected.some(p => !p)) {
+      unsupported('hull of cylinders or curved prisms is lowered exactly only when all prisms share a parallel axis without shear.');
+    }
+    const valid = projected as NonNullable<(typeof projected)[number]>[];
+    const zMin = valid[0].zMin, zMax = valid[0].zMax, height = zMax - zMin;
+    if (!(height > 1e-9)) return null;
+    const eps = 1e-6 * Math.max(1, height, Math.abs(zMin), Math.abs(zMax));
+    if (valid.some(p => Math.abs(p.zMin - zMin) > eps || Math.abs(p.zMax - zMax) > eps)) {
+      unsupported('hull of cylinders or curved prisms is lowered exactly only when all prisms share the same start and end planes.');
+    }
+    const profiles = valid.map(p => p.profile);
+    const hullProfile: CodeProfile = profiles.length === 1 ? profiles[0] : { kind: 'hull', profiles };
+    const exactProfile = lowerProfile(k, hullProfile);
+    if (!exactProfile) return null;
+    const solid = k.extrude(exactProfile, height);
+    const named = prefix === undefined ? solid : nameExtruded(k, solid, profileSource(hullProfile, extent), prefix);
+    const origin: Vec3 = [axis[0] * zMin, axis[1] * zMin, axis[2] * zMin];
+    return rigid(k, named, [u[0], v[0], axis[0], origin[0], u[1], v[1], axis[1], origin[1], u[2], v[2], axis[2], origin[2]]);
+  }
   if (leaves.points.length && leaves.spheres.length) unsupported('hull mixing spheres and polyhedral solids has no exact lowering.');
   if (leaves.points.length) { const hull = convexHull(leaves.points), solid = k.polyhedron(hull.points, hull.faces); return prefix === undefined ? solid : nameHull(k, solid, leaves.points, prefix); }
   if (!leaves.spheres.length) return null;
@@ -263,6 +481,87 @@ function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], prefix?: string
   const grown = k.box(size.map(s => s + 2 * r) as unknown as Vec3);
   const round = k.fillet(grown, r, 'all');
   return k.translate(prefix === undefined ? round : nameRoundedBox(k, round, prefix), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
+}
+
+/** Exact lowering of `extrudeProfile` including straight, tapered (`scaleTop`), and twisted (`twist`) forms. */
+function lowerProfileExtrude(k: ExactKernel, shape: Extract<CodeShape, { kind: 'profile-extrude' }>): ExactSolid | null {
+  const [sx, sy] = shape.scaleTop;
+  const tapered = sx !== 1 || sy !== 1;
+  const twisted = shape.twist !== 0;
+  if (!tapered && !twisted) {
+    const profile = lowerProfile(k, shape.profile);
+    return profile && k.extrude(profile, shape.height);
+  }
+  const uniform = Math.abs(sx - sy) <= 1e-12 * Math.max(1, Math.abs(sx), Math.abs(sy));
+  const rail = { start: [0, 0, 0] as Vec3, segments: [{ kind: 'line' as const, to: [0, 0, shape.height] as Vec3 }] };
+  if (twisted) {
+    if (!uniform || !(sx > 0)) {
+      unsupported('Twisted extrusions with non-uniform or zero top scale have no exact lowering yet.');
+    }
+    const sweepOne = (p: CodeProfile): ExactSolid | null => {
+      const profile = lowerProfile(k, p);
+      if (!profile) return null;
+      return k.sweep(profile, rail, { anchor: 'origin', twist: shape.twist, ...(sx !== 1 ? { scale: [1, sx] as const } : {}) });
+    };
+    if (shape.profile.kind === 'subtract') {
+      try { return sweepOne(shape.profile); } catch (error) {
+        if (!(error instanceof ExactKernelError)) throw error;
+        const [outer, ...inner] = shape.profile.profiles.map(sweepOne);
+        const holes = inner.filter((s): s is ExactSolid => !!s);
+        return !outer ? null : holes.length ? k.subtract(outer, ...holes) : outer;
+      }
+    }
+    return sweepOne(shape.profile);
+  }
+  if (sx === 0 && sy === 0) {
+    const disk = profileDisk(shape.profile);
+    if (disk && Math.hypot(disk.center[0], disk.center[1]) < 1e-9) {
+      return k.translate(k.cone(disk.radius, 0, shape.height), [0, 0, shape.height / 2]);
+    }
+    unsupported('Tapered extrusions to a sharp point (scale 0) have exact lowering for centered circles only.');
+  }
+  if (!(sx > 0 && sy > 0)) {
+    unsupported('Tapered extrusions with a zero axis scale have no exact lowering yet.');
+  }
+  if (uniform) {
+    const disk = profileDisk(shape.profile);
+    if (disk && Math.hypot(disk.center[0], disk.center[1]) < 1e-9) {
+      return k.translate(k.cone(disk.radius, disk.radius * sx, shape.height), [0, 0, shape.height / 2]);
+    }
+    const sweepOne = (p: CodeProfile): ExactSolid | null => {
+      const profile = lowerProfile(k, p);
+      if (!profile) return null;
+      return k.sweep(profile, rail, { anchor: 'origin', scale: [1, sx] as const });
+    };
+    if (shape.profile.kind === 'subtract') {
+      try { return sweepOne(shape.profile); } catch (error) {
+        if (!(error instanceof ExactKernelError)) throw error;
+        const [outer, ...inner] = shape.profile.profiles.map(sweepOne);
+        const holes = inner.filter((s): s is ExactSolid => !!s);
+        return !outer ? null : holes.length ? k.subtract(outer, ...holes) : outer;
+      }
+    }
+    return sweepOne(shape.profile);
+  }
+  // Non-uniform positive taper (sx > 0, sy > 0, sx !== sy): ruled loft from Z=0 to scaled profile at Z=height.
+  const loftOne = (p: CodeProfile): ExactSolid | null => {
+    if (p.kind === 'subtract') {
+      const [outer, ...inner] = p.profiles.map(loftOne);
+      const holes = inner.filter((s): s is ExactSolid => !!s);
+      return !outer ? null : holes.length ? k.subtract(outer, ...holes) : outer;
+    }
+    if (p.kind === 'union') {
+      const parts = p.profiles.map(loftOne).filter((s): s is ExactSolid => !!s);
+      return parts.length ? k.union(parts[0], ...parts.slice(1)) : null;
+    }
+    const base = lowerProfile(k, p);
+    if (!base) return null;
+    return k.loft([
+      { profile: base, at: [0, 0, 0] },
+      { profile: k.profile.scale(base, [sx, sy]), at: [0, 0, shape.height] },
+    ], { ruled: true });
+  };
+  return loftOne(shape.profile);
 }
 
 /** Revolve an XY profile (X radial, Y height) about world Z with the Manifold evaluator's
@@ -311,10 +610,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
     case 'sphere': circular('sphere', shape.segments); return made(k.sphere(shape.radius));
     case 'extrude': { const solid = k.extrude(k.profile.polygon([shape.points]), shape.height); return prefix === undefined ? solid : nameExtruded(k, solid, polygonSource(shape.points), prefix); }
     case 'profile-extrude': {
-      if (shape.twist !== 0) unsupported('Twisted extrusions (extrudeProfile twist) have no exact lowering yet (would need a helical sweep).');
-      if (shape.scaleTop[0] !== 1 || shape.scaleTop[1] !== 1) unsupported('Tapered extrusions (extrudeProfile top scale) have no exact lowering yet (would need a ruled loft).');
-      const profile = lowerProfile(k, shape.profile);
-      const solid = profile && k.extrude(profile, shape.height);
+      const solid = lowerProfileExtrude(k, shape);
       return solid && prefix !== undefined ? nameExtruded(k, solid, profileSource(shape.profile, extent), prefix) : solid;
     }
     case 'revolve': {
@@ -369,7 +665,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       const cutters = parts.slice(1).filter((p): p is ExactSolid => p !== null);
       return cutters.length ? k.subtract(parts[0], ...cutters) : parts[0];
     }
-    case 'hull': return lowerHull(k, shape.shapes, prefix);
+    case 'hull': return lowerHull(k, shape.shapes, extent, prefix);
     case 'minkowski': return unsupported('minkowski has no exact lowering (a general Minkowski sum is not a B-rep operation of this adapter; use fillet/offset intent instead).');
     case 'move': { const s = child(shape.shape); return s && k.translate(s, shape.vector); }
     case 'rotate': {

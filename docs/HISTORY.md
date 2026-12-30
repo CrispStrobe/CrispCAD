@@ -11,6 +11,36 @@ Newest first.
 
 ## 2026-12-30
 
+### Exact B-rep lowering for disk `minkowski2d`, tapered/twisted `extrudeProfile`, and co-planar prism `hull`
+
+- **Exact `minkowski2d` (`packages/exact/src/lower-cad-script.ts`, `face-names.ts`):**
+  Lowered planar Minkowski sums with disk (`circle2d`, optionally moved/rotated/uniformly
+  scaled) and axis-aligned rectangle operands to exact B-rep profiles via `k.profile.offset(..., true)`
+  and exact translation/summed rectangles, producing true cylindrical corner faces and stable
+  offset/corner face names (`profileSource` `case 'minkowski'`). General polygon+polygon
+  Minkowski sums still refuse cleanly.
+- **Exact tapered & twisted `extrudeProfile` (`packages/exact/src/lower-cad-script.ts`):**
+  Lowered uniformly tapered extrusions (`k.cone` analytical cone frustums for centered circles,
+  `k.sweep` with scale for general/curved/off-center/holed profiles), non-uniform positive tapers
+  (`k.loft` ruled loft, splitting top-level `subtract2d`/`union2d`), point-apex circle cones
+  (`scale = 0`), and twisted / twisted+tapered extrusions (`k.sweep` with twist + scale).
+- **Exact co-planar-slab prism `hull` (`packages/exact/src/lower-cad-script.ts`):**
+  Lowered `hull(...)` of parallel right prisms sharing the same start and end planes (equal or
+  unequal cylinders, mixed boxes + cylinders, and curved `extrudeProfile` prisms, in any
+  orientation) via `k.profile.hull(...)` + `k.extrude(...)` + `rigid(...)`, preserving true
+  cylindrical faces, tangent planes, and stable face names. Pure polyhedral hulls of differing
+  heights continue via 3D `convexHull`, and uneven-height cylinder hulls still refuse cleanly.
+- **Cross-check faceting bounds (`packages/geometry/src/faceting.ts`):**
+  Added `minkowski` to `profileFaceting`, delegated twisted `profile-extrude` faceting to
+  `sweepFaceting`, and refined twisted `steps` in `finerShape` so Exact vs Manifold cross-checks
+  bound chord/twist discretization accurately. No document schema bump.
+
+Verified locally: `npm run build:packages`, `npm run check:i18n`, and 9/9 Vitest suites
+(91 passed, 4 expected fail) including new `tests/exact-script-lowering.test.ts` (3/3 with live
+Exact vs Manifold cross-check and STEP round-trip), `tests/exact-cross-check.test.ts` (30/30),
+`tests/reference-parts.test.ts` (28/28), `tests/sweep.test.ts` (10/10),
+`tests/exact-backend.test.ts` (8/8), and `tests/mcp-exact.test.ts` (3/3).
+
 ### Interactive 2D sketcher & face-sketch shape UI parity (P55)
 
 - **Core rounded-rectangle profile (`packages/core/src/sketch-modify.ts`, `index.ts`):**

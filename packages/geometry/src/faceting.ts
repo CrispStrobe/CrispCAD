@@ -113,7 +113,7 @@ function profileFaceting(p:CodeProfile,tools:FacetingTools):Flat{
    const rounds=p.round?turning(inner,p.distance>0):0;
    return {area:f.sag*length(rings(p))+f.area+lost(p.segments)*r*r*rounds,sag:f.sag+(p.round?stand(p.segments)*r:0)};
   }
-  case 'hull':{const f=totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));return f.sag?{area:f.sag*length(rings(p)),sag:f.sag}:FLAT;}
+  case 'hull':case 'minkowski':{const f=totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));return f.sag?{area:f.sag*length(rings(p))+f.area,sag:f.sag}:FLAT;}
   case 'union':case 'subtract':case 'intersect':return totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));
   default:return FLAT;
  }
@@ -130,7 +130,13 @@ export function shapeFaceting(shape:CodeShape,tools:FacetingTools,cache=new Map<
    case 'cylinder':return {volume:lost(shape.segments)*shape.radius**2*shape.height,sag:stand(shape.segments)*shape.radius};
    case 'frustum':return {volume:lost(shape.segments)*shape.height/3*(shape.bottom**2+shape.bottom*shape.top+shape.top**2),sag:stand(shape.segments)*Math.max(shape.bottom,shape.top)};
    case 'sphere':return scaled(unitSphere(tools.module,shape.segments),[shape.radius,shape.radius,shape.radius]);
-   case 'profile-extrude':{const f=profileFaceting(shape.profile,tools),grow=Math.max(1,...shape.scaleTop);return {volume:f.area*shape.height*Math.max(1,shape.scaleTop[0]*shape.scaleTop[1]),sag:f.sag*grow};}
+   case 'profile-extrude':{
+    const f=profileFaceting(shape.profile,tools),grow=Math.max(1,...shape.scaleTop);
+    if(shape.twist!==0&&Math.abs(shape.scaleTop[0]-shape.scaleTop[1])<1e-9&&shape.scaleTop[0]>0){
+     return sweepFaceting(tools.profile(shape.profile),f,{path:{start:[0,0,0],segments:[{kind:'line',to:[0,0,shape.height]}]},twist:shape.twist,scale:shape.scaleTop[0],segments:Math.max(1,shape.steps-1)},tools.solid(shape).surfaceArea());
+    }
+    return {volume:f.area*shape.height*Math.max(1,shape.scaleTop[0]*shape.scaleTop[1]),sag:f.sag*grow};
+   }
    case 'revolve':return turned(tools.profile(shape.profile).toPolygons() as unknown as Ring[],profileFaceting(shape.profile,tools),shape.angle,shape.segments);
    case 'sweep':return sweepFaceting(tools.profile(shape.profile),profileFaceting(shape.profile,tools),shape.sweep,tools.solid(shape).surfaceArea());
    case 'thread':return threadFaceting(shape.thread);
@@ -185,7 +191,7 @@ export function finerShape(s:CodeShape,times:number):CodeShape{
  if(s.kind==='sweep')return {...s,sweep:{...s.sweep,segments:more(s.sweep.segments,times)},profile:finerProfile(s.profile,times)};
  if(s.kind==='thread')return {...s,thread:{...s.thread,segments:more(s.thread.segments,times,1024)}};
  if(s.kind==='coil')return {...s,coil:{...s.coil,segments:more(s.coil.segments,times,1024)},profile:finerProfile(s.profile,times)};
- if(s.kind==='profile-extrude')return {...s,profile:finerProfile(s.profile,times)};
+ if(s.kind==='profile-extrude')return {...s,...(s.twist!==0?{steps:more(s.steps,times)}:{}),profile:finerProfile(s.profile,times)};
  if('shapes'in s)return {...s,shapes:s.shapes.map(q=>finerShape(q,times))} as CodeShape;
  return 'shape'in s?{...s,shape:finerShape(s.shape,times)} as CodeShape:s;
 }

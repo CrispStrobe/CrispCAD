@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: BSD-3-Clause
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { createCadSession } from '@brickwright/cad-core';
+import { createExactBackend } from '@brickwright/cad-exact';
+import type { ExactBackend } from '@brickwright/cad-exact';
+import { createGeometryKernel } from '@brickwright/cad-geometry';
+import type { GeometryKernel } from '@brickwright/cad-geometry';
+
+vi.setConfig({ testTimeout: 120_000 });
+
+let exact: ExactBackend;
+let manifold: GeometryKernel;
+
+beforeAll(async () => {
+  manifold = await createGeometryKernel({ wasmBinary: readFileSync('node_modules/manifold-3d/manifold.wasm') });
+  exact = await createExactBackend({}, manifold);
+}, 120_000);
+
+function evalBoth(source: string) {
+  const session = createCadSession();
+  try {
+    session.addCode({ version: 2, language: 'brickwright-cad-script', parameters: {}, source }, 'Part');
+    const doc = session.state.document;
+    const ex = exact.measure(doc).bodies[0];
+    const mf = manifold.evaluate(doc).bodies[0];
+    const faces = exact.faces(doc, doc.roots).bodies[0].faces;
+    return { doc, exact: ex, mesh: mf, faces };
+  } finally {
+    session.dispose();
+  }
+}
+
+function expectBoundsClose(
+  a: { min: readonly number[]; max: readonly number[] },
+  b: { min: readonly number[]; max: readonly number[] },
+  tol = 0.2,
+) {
+  for (let i = 0; i < 3; i++) {
+    expect(Math.abs(a.min[i] - b.min[i])).toBeLessThan(tol);
+    expect(Math.abs(a.max[i] - b.max[i])).toBeLessThan(tol);
+  }
+}
+
+describe('Exact B-rep CAD Script lowering: disk minkowski2d, tapered/twisted extrudeProfile, and slab prism hull', () => {
+  it('lowers minkowski2d with disk and axis-aligned rectangle operands to exact B-rep with true cylindrical corners', () => {
+    // 20x12 rectangle + r=3 disk -> 26x18 rounded rectangle with r=3 corners
+    const rounded = evalBoth('return extrudeProfile(8, minkowski2d(rectangle2d(20, 12, true), circle2d(3, 64)));');
+    const expectedVol = 8 * (26 * 18 - (4 - Math.PI) * 9);
+    expect(rounded.exact.volume).toBeCloseTo(expectedVol, 3);
+    expect(Math.abs(rounded.mesh.volume - expectedVol) / expectedVol).toBeLessThan(0.004);
+    expectBoundsClose(rounded.exact.bounds, rounded.mesh.bounds, 0.05);
+    const cyls = rounded.faces.filter(f => f.surface === 'cylinder');
+    expect(cyls).toHaveLength(4);
+    for (const c of cyls) expect(c.radius).toBeCloseTo(3, 5);
+    // Stable offset/corner face naming
+    expect(rounded.faces.every(f => !!f.name)).toBe(true);
+
+    // Reversed argument order + translated disk shifts bounds cleanly
+    const shifted = evalBoth('return extrudeProfile(5, minkowski2d(move2d(4, -3, circle2d(2, 64)), rectangle2d(10, 6, true)));');
+    const shiftedVol = 5 * (14 * 10 - (4 - Math.PI) * 4);
+    expect(shifted.exact.volume).toBeCloseTo(shiftedVol, 3);
+    expect(shifted.exact.bounds.min[0]).toBeCloseTo(-3, 4);
+    expect(shifted.exact.bounds.max[0]).toBeCloseTo(11, 4);
+    expect(shifted.exact.bounds.min[1]).toBeCloseTo(-8, 4);
+    expect(shifted.exact.bounds.max[1]).toBeCloseTo(2, 4);
+
+    // Two disks -> single circle of summed radius
+    const twoDisks = evalBoth('return extrudeProfile(6, minkowski2d(circle2d(3, 64), circle2d(2, 64)));');
+    expect(twoDisks.exact.volume).toBeCloseTo(6 * Math.PI * 25, 3);
+    expect(twoDisks.faces.filter(f => f.surface === 'cylinder')).toHaveLength(1);
+
+    // Two axis-aligned rectangles -> exact summed rectangle
+    const twoRects = evalBoth('return extrudeProfile(4, minkowski2d(rectangle2d(10, 6, true), rectangle2d(4, 2, true)));');
+    expect(twoRects.exact.volume).toBeCloseTo(4 * 14 * 8, 4);
+
+    // Concave L-shape + disk: outer corners rounded, reflex inner corner sharp (matches Manifold)
+    const lShape = evalBoth(
+      'return extrudeProfile(5, minkowski2d(union2d(rectangle2d(16, 6, false), rectangle2d(6, 16, false)), circle2d(2, 64)));',
+    );
+    expect(Math.abs(lShape.exact.volume - lShape.mesh.volume) / lShape.exact.volume).toBeLessThan(0.005);
+    expectBoundsClose(lShape.exact.bounds, lShape.mesh.bounds, 0.05);
+
+    // Profile with hole + disk: outer grows by +r, hole shrinks by -r
+    const holed = evalBoth(
+      'return extrudeProfile(5, minkowski2d(subtract2d(rectangle2d(24, 24, true), rectangle2d(10, 10, true)), circle2d(2, 64)));',
+    );
+    const holedExpected = 5 * ((28 * 28 - (4 - Math.PI) * 4) - 6 * 6);
+    expect(holed.exact.volume).toBeCloseTo(holedExpected, 2);
+    expect(Math.abs(holed.exact.volume - holed.mesh.volume) / holed.exact.volume).toBeLessThan(0.005);
+
+    // General two-polygon Minkowski sum still refuses cleanly
+    const session = createCadSession();
+    session.addCode({
+      version: 2,
+      language: 'brickwright-cad-script',
+      parameters: {},
+      source: 'return extrudeProfile(4, minkowski2d(polygon2d([[0,0],[8,0],[4,6]]), polygon2d([[0,0],[4,1],[1,4]])));',
+    }, 'General');
+    expect(() => exact.measure(session.state.document)).toThrow(/minkowski2d has no exact lowering/);
+    session.dispose();
+  });
+
+  it('lowers tapered and twisted extrudeProfile to exact B-rep matching Manifold on centered, off-center, curved, and holed profiles', () => {
+    // Uniform taper of centered rectangle: V = h/3 * A * (1 + s + s^2)
+    const rectTaper = evalBoth('return extrudeProfile(15, rectangle2d(20, 10, true), 0, 1, 0.5);');
+    expect(rectTaper.exact.volume).toBeCloseTo(15 / 3 * 200 * (1 + 0.5 + 0.25), 3);
+    expectBoundsClose(rectTaper.exact.bounds, rectTaper.mesh.bounds, 0.05);
+
+    // Uniform taper of circle -> true cone frustum
+    const circTaper = evalBoth('return extrudeProfile(12, circle2d(6, 64), 0, 1, 0.5);');
+    expect(circTaper.exact.volume).toBeCloseTo(12 / 3 * Math.PI * (36 + 18 + 9), 3);
+    expect(circTaper.faces.some(f => f.surface === 'cone')).toBe(true);
+
+    // Uniform taper of roundedRectangle2d (curved arcs!)
+    const rrArea = 20 * 12 - (4 - Math.PI) * 9;
+    const rrTaper = evalBoth('return extrudeProfile(10, roundedRectangle2d(20, 12, 3, 64), 0, 1, 0.7);');
+    expect(rrTaper.exact.volume).toBeCloseTo(10 / 3 * rrArea * (1 + 0.7 + 0.49), 2);
+    expect(Math.abs(rrTaper.exact.volume - rrTaper.mesh.volume) / rrTaper.exact.volume).toBeLessThan(0.005);
+
+    // Uniform taper of OFF-CENTER profile (must scale about origin, matching Manifold!)
+    const offCenter = evalBoth('return extrudeProfile(16, move2d(8, 3, rectangle2d(6, 4, true)), 0, 1, 0.5);');
+    expect(offCenter.exact.volume).toBeCloseTo(16 / 3 * 24 * (1 + 0.5 + 0.25), 3);
+    expectBoundsClose(offCenter.exact.bounds, offCenter.mesh.bounds, 0.05);
+
+    // Uniform taper of holed profile (subtract2d)
+    const holedTaper = evalBoth('return extrudeProfile(14, subtract2d(rectangle2d(20, 20, true), circle2d(4, 64)), 0, 1, 0.6);');
+    const holedArea = 400 - Math.PI * 16;
+    expect(holedTaper.exact.volume).toBeCloseTo(14 / 3 * holedArea * (1 + 0.6 + 0.36), 2);
+    expect(Math.abs(holedTaper.exact.volume - holedTaper.mesh.volume) / holedTaper.exact.volume).toBeLessThan(0.005);
+
+    // Non-uniform taper (sx != sy) on centered rectangle, off-center rectangle, and holed profile
+    // For affine scaling by [1 + (sx-1)t, 1 + (sy-1)t], integral_0^1 (1 + a t)(1 + b t) dt = 1 + (a+b)/2 + ab/3
+    const nonUnifVol = (area: number, h: number, sx: number, sy: number) => {
+      const a = sx - 1, b = sy - 1;
+      return h * area * (1 + (a + b) / 2 + (a * b) / 3);
+    };
+    const nuRect = evalBoth('return extrudeProfile(15, rectangle2d(20, 10, true), 0, 1, 0.5, 0.8);');
+    expect(nuRect.exact.volume).toBeCloseTo(nonUnifVol(200, 15, 0.5, 0.8), 3);
+    expectBoundsClose(nuRect.exact.bounds, nuRect.mesh.bounds, 0.05);
+
+    const nuOff = evalBoth('return extrudeProfile(12, move2d(5, -2, rectangle2d(8, 6, true)), 0, 1, 0.6, 1.2);');
+    expect(nuOff.exact.volume).toBeCloseTo(nonUnifVol(48, 12, 0.6, 1.2), 3);
+    expectBoundsClose(nuOff.exact.bounds, nuOff.mesh.bounds, 0.05);
+
+    const nuHole = evalBoth('return extrudeProfile(10, subtract2d(rectangle2d(20, 20, true), circle2d(4, 64)), 0, 1, 0.6, 0.8);');
+    expect(nuHole.exact.volume).toBeCloseTo(nonUnifVol(400 - Math.PI * 16, 10, 0.6, 0.8), 2);
+    expect(Math.abs(nuHole.exact.volume - nuHole.mesh.volume) / nuHole.exact.volume).toBeLessThan(0.005);
+
+    // Point apex taper (scale 0) of centered circle -> exact cone
+    const cone = evalBoth('return extrudeProfile(15, circle2d(6, 64), 0, 1, 0, 0);');
+    expect(cone.exact.volume).toBeCloseTo(Math.PI * 36 * 15 / 3, 3);
+    expect(cone.faces.some(f => f.surface === 'cone')).toBe(true);
+
+    // Twisted extrusion of off-center rectangle -> verifies twist direction and volume vs Manifold
+    const twisted = evalBoth('return extrudeProfile(40, move2d(6, 1, rectangle2d(4, 2, true)), 60, 24);');
+    expect(twisted.exact.volume / 320).toBeCloseTo(1, 3);
+    expectBoundsClose(twisted.exact.bounds, twisted.mesh.bounds, 0.15);
+
+    // Twisted + uniformly tapered extrusion
+    const twistTaper = evalBoth('return extrudeProfile(30, rectangle2d(10, 6, true), 45, 24, 0.6, 0.6);');
+    expect(twistTaper.exact.volume / (30 / 3 * 60 * (1 + 0.6 + 0.36))).toBeCloseTo(1, 3);
+    expectBoundsClose(twistTaper.exact.bounds, twistTaper.mesh.bounds, 0.15);
+  });
+
+  it('lowers co-planar-slab hulls of cylinders, boxes, and curved extrusions to exact B-rep with true cylindrical faces', () => {
+    // 2 equal cylinders -> exact obround link
+    const link = evalBoth('return hull(cylinder(5, 10, 64), move([20, 0, 0], cylinder(5, 10, 64)));');
+    const linkVol = 10 * (20 * 10 + Math.PI * 25);
+    expect(link.exact.volume).toBeCloseTo(linkVol, 3);
+    expect(Math.abs(link.mesh.volume - linkVol) / linkVol).toBeLessThan(0.005);
+    const linkCyls = link.faces.filter(f => f.surface === 'cylinder');
+    expect(linkCyls).toHaveLength(2);
+    for (const c of linkCyls) expect(c.radius).toBeCloseTo(5, 5);
+
+    // 2 UNEQUAL cylinders -> exact tapered arm with true external tangent planes
+    const arm = evalBoth('return hull(cylinder(8, 10, 64), move([24, 0, 0], cylinder(4, 10, 64)));');
+    // Analytical area of convex hull of circles r1=8, r2=4 at distance d=24:
+    // alpha = acos((r1-r2)/d), tangent len L = sqrt(d^2 - (r1-r2)^2)
+    // Area = L*(r1+r2) + (pi - alpha)*r1^2 + alpha*r2^2
+    const d = 24, r1 = 8, r2 = 4, alpha = Math.acos((r1 - r2) / d), L = Math.sqrt(d * d - (r1 - r2) ** 2);
+    const armVol = 10 * (L * (r1 + r2) + (Math.PI - alpha) * r1 * r1 + alpha * r2 * r2);
+    expect(arm.exact.volume).toBeCloseTo(armVol, 2);
+    expect(Math.abs(arm.mesh.volume - armVol) / armVol).toBeLessThan(0.005);
+    const armCyls = arm.faces.filter(f => f.surface === 'cylinder').map(f => f.radius!).sort((a, b) => a - b);
+    expect(armCyls).toHaveLength(2);
+    expect(armCyls[0]).toBeCloseTo(4, 4);
+    expect(armCyls[1]).toBeCloseTo(8, 4);
+
+    // 4-corner OpenSCAD rounded plate
+    const plate = evalBoth(`
+      return hull(
+        move([-12, -8, 0], cylinder(3, 6, 64)),
+        move([ 12, -8, 0], cylinder(3, 6, 64)),
+        move([ 12,  8, 0], cylinder(3, 6, 64)),
+        move([-12,  8, 0], cylinder(3, 6, 64))
+      );
+    `);
+    const plateVol = 6 * (30 * 22 - (4 - Math.PI) * 9);
+    expect(plate.exact.volume).toBeCloseTo(plateVol, 2);
+    expect(plate.faces.filter(f => f.surface === 'cylinder')).toHaveLength(4);
+
+    // Mixed box + cylinder sharing the same Z slab (tab-to-boss bracket)
+    const tabBoss = evalBoth('return hull(box(12, 12, 8), move([20, 0, 0], cylinder(5, 8, 64)));');
+    expect(Math.abs(tabBoss.exact.volume - tabBoss.mesh.volume) / tabBoss.exact.volume).toBeLessThan(0.005);
+    expectBoundsClose(tabBoss.exact.bounds, tabBoss.mesh.bounds, 0.05);
+    expect(tabBoss.faces.filter(f => f.surface === 'cylinder')).toHaveLength(1);
+
+    // Rotated off-Z slab (along X axis)
+    const alongX = evalBoth(
+      'return hull(rotate([0, 90, 0], cylinder(5, 10, 64)), move([0, 20, 0], rotate([0, 90, 0], cylinder(5, 10, 64))));',
+    );
+    expect(alongX.exact.volume).toBeCloseTo(linkVol, 3);
+    expectBoundsClose(alongX.exact.bounds, alongX.mesh.bounds, 0.05);
+    expect(alongX.faces.filter(f => f.surface === 'cylinder')).toHaveLength(2);
+
+    // Curved profile extrusion (slot2d) + cylinder on same Z slab [0, 8]
+    const slotBoss = evalBoth(
+      'return hull(extrudeProfile(8, slot2d(16, 6, 64)), move([0, 14, 4], cylinder(4, 8, 64)));',
+    );
+    expect(Math.abs(slotBoss.exact.volume - slotBoss.mesh.volume) / slotBoss.exact.volume).toBeLessThan(0.005);
+    expectBoundsClose(slotBoss.exact.bounds, slotBoss.mesh.bounds, 0.05);
+
+    // STEP export round-trip on unequal-cylinder hull preserves exact volume
+    const step = exact.exportStep(arm.doc);
+    expect(step.step).toMatch(/^ISO-10303-21;/);
+    exact.kernel.scope(() => {
+      const back = exact.kernel.importStep(step.step);
+      expect(exact.kernel.volume(back)).toBeCloseTo(armVol, 2);
+      return 0;
+    });
+
+    // Cylinders of different heights still refuse cleanly
+    const bad = createCadSession();
+    bad.addCode({
+      version: 2,
+      language: 'brickwright-cad-script',
+      parameters: {},
+      source: 'return hull(cylinder(5, 10, 48), move([20, 0, 0], cylinder(5, 14, 48)));',
+    }, 'Uneven');
+    expect(() => exact.measure(bad.state.document)).toThrow(/same start and end planes/);
+    bad.dispose();
+
+    // Pure polyhedral hull of differing heights continues to work via 3D convex hull
+    const polyHull = evalBoth('return hull(box(10, 10, 4), move([0, 0, 10], box(4, 4, 2)));');
+    expect(Math.abs(polyHull.exact.volume - polyHull.mesh.volume) / polyHull.exact.volume).toBeLessThan(1e-6);
+  });
+});

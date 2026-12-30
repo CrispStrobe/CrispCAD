@@ -85,6 +85,18 @@ export function profileSource(p:CodeProfile,bounds:(p:CodeProfile)=>{min:readonl
   case 'resize':{const b=bounds(p.profile),all=bounds(p);if(!b||!all)return ()=>undefined;const f=[0,1].map(i=>(all.max[i]-all.min[i])/(b.max[i]-b.min[i]));return through(p.profile,q=>[q[0]/f[0],q[1]/f[1]],Math.sqrt(f[0]*f[1]));}
   case 'union':case 'subtract':case 'intersect':return first(p.profiles.map((child,i)=>({prefix:`p${i}.`,source:profileSource(child,bounds)})));
   case 'offset':{const source=profileSource(p.profile,bounds),by=Math.abs(p.distance);return m=>{const near=source(m);return near&&{d:Math.abs(near.d-by),id:near.corner?`v.${near.corner}`:`o.${near.id}`};};}
+  case 'minkowski':{
+   const disk=(q:CodeProfile):{r:number;c:P2}|undefined=>{
+    if(q.kind==='circle')return {r:q.radius,c:[0,0]};
+    if(q.kind==='move'){const d=disk(q.profile);return d&&{r:d.r,c:[d.c[0]+q.vector[0],d.c[1]+q.vector[1]]};}
+    return undefined;
+   };
+   let r=0,tx=0,ty=0;const rest:CodeProfile[]=[];
+   for(const child of p.profiles){const d=disk(child);if(d){r+=d.r;tx+=d.c[0];ty+=d.c[1];}else rest.push(child);}
+   if(!rest.length&&r>0)return circle(tx,ty,r);
+   if(rest.length===1){const source=profileSource(rest[0],bounds);return m=>{const near=source([m[0]-tx,m[1]-ty]);return near&&{d:Math.abs(near.d-r),id:r>0?(near.corner?`v.${near.corner}`:`o.${near.id}`):near.id};};}
+   return ()=>undefined;
+  }
   case 'hull':{
    const source=first(p.profiles.map((child,i)=>({prefix:`p${i}.`,source:profileSource(child,bounds)})));
    return (m,ends)=>{
