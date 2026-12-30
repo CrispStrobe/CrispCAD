@@ -109,4 +109,3 @@ the ratchet green.
 - The installed Mac app is build 43, older than `main`.
 - Try the P12d freeform prototype and answer its four questions ([FREEFORM.md](FREEFORM.md#questions-for-the-owner)).
 - A real iPad and pencil test of the tool base and P12's tools; physical iPad measurement (CONVERGENCE task 1).
-- BrickWright required status checks (so `--auto` would wait): BrickWright handoff T11.

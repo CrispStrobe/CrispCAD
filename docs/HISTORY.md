@@ -11,6 +11,12 @@ Newest first.
 
 ## 2026-12-30
 
+### Correct the CrispWright release handoff
+
+Verified that `main` requires `full CI requested` and that the workflow uses it to report the
+selected PR checks. The handoff records the required check, the optional CI labels and the wait
+for the active production build before merging the verified commit.
+
 ### Correct the v122 flange round-trip check
 
 The flange and four polar-patterned lugs overlap at the rim. The

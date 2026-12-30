@@ -2281,11 +2281,13 @@ passing, and a dated note in `docs/CAD-EDITOR-INTEGRATION.md` says so.
   (regenerate with `TZ=UTC node scripts/gen-cad-browser-dwg-fixture.mjs`; the `.dwg` must stay
   byte-identical; record the old worker as `previousWorker`). Grep `test/` and `scripts/` for any
   other hashed `cad-sdk/` file names.
-- PRs run only source checks unless labelled: add `ci:build` and `ci:browser`.
-- BrickWright has **no required status checks**, so `gh pr merge --auto` merges at once. Wait for
-  green yourself, then `gh pr merge --merge`.
+- CrispWright `main` requires the GitHub Actions check `full CI requested` (verified 2026-12-30).
+  Mark the PR ready and verify that this check succeeds on the candidate commit. The check reports
+  the result of the selected CI tier. PRs run source checks by default. `ci:build` adds integrated
+  checks, `ci:browser` adds browser checks, and `ci:full` selects both and every browser shard.
 - Coordinate with whoever is integrating BrickWright `main` (check open PRs and the handoff file
-  there); don't merge while their main Build is the deploy candidate.
+  there). Wait for the active main Build to finish deploying before merging. Use
+  `gh pr merge --merge --match-head-commit <verified-head>` after the CI and deployment checks pass.
 - A pin must contain the fixes after 0f57f95 (version 59): edits refused in version-59 projects while
   Model source is on (8f80179), and copied fillets or chamfers whose edge is told apart by its ends
   (fc311ac); also the tool base, the guard P23a and a full test pass.
