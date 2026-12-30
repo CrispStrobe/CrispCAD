@@ -13,7 +13,7 @@ import {scheduleSketchDragPreview} from './sketch-drag-preview.js';
 import {toolIcon,iconButton} from './icons.js';
 import { t } from '@brickwright/cad-core';
 // SPDX-License-Identifier: BSD-3-Clause
-import {chamferSketchProfile,createCadSession,createRegularPolygonProfile,createSlotProfile,evaluateExtrusion,evaluateRevolution,isFacePlane,revolveConstructionLines,featureValue,filletSketchProfile,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,mirrorSketchProfile,newId,patternSketchProfileCircular,patternSketchProfileLinear,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
+import {chamferSketchProfile,createCadSession,createRegularPolygonProfile,createRoundedRectangleProfile,createSlotProfile,evaluateExtrusion,evaluateRevolution,isFacePlane,revolveConstructionLines,featureValue,filletSketchProfile,inferOutlineConstraints,maxSketchOutlinePoints,maxSketchRegionLoops,mirrorSketchProfile,newId,patternSketchProfileCircular,patternSketchProfileLinear,positionRegionLoops,regionEdgeLengthsMatch,sketchBulgeMidpoint,sketchDxfLayerFields,solveRegionEdgeLengths,trimSketchProfile} from '@brickwright/cad-core';
 import type {DxfSegmentWidth,OutlineDragTarget,RegionEdgeMatch,RegionLoopPlacement,SketchLoop,SketchPoint,CadSession,FeatureScalar,SketchPlane,SketchFacePlane,SketchPlacement,SketchProfile,CadDocument,PlanarSketch} from '@brickwright/cad-core';
 const element=<K extends keyof HTMLElementTagNameMap>(tag:K,text?:string)=>{const node=document.createElement(tag);if(text!==undefined)node.textContent=text;return node;};
 const scalar=(source:string):FeatureScalar=>source.trim()!==''&&Number.isFinite(Number(source))?Number(source):source.trim();
@@ -892,15 +892,26 @@ export function mountSketchPanel(parent:HTMLElement,session:CadSession,evaluate:
     catch(error){status.textContent=error instanceof Error&&'diagnostic' in error?(error as import('@brickwright/cad-core').FeatureEvaluationError).diagnostic.message:error instanceof Error?error.message:String(error);}
    };
 
-   const slotLen=numInput(t('Slot length (mm)'),'40'),slotWid=numInput(t('Slot width (mm)'),'14');
-   const slotBtn=element('button',t('Make slot'));slotBtn.type='button';
-   slotBtn.onclick=()=>runTool(()=>createSlotProfile(featureValue(scalar(slotLen.input.value),doc),featureValue(scalar(slotWid.input.value),doc)));
-   toolsPanel.append(toolRow(slotLen.wrap,slotWid.wrap,slotBtn));
+   const rrW=numInput(t('Width (mm)'),'40'),rrD=numInput(t('Depth (mm)'),'24'),rrR=numInput(t('Corner radius (mm)'),'4','56px');
+   const rrBtn=element('button',t('Make rounded rectangle'));rrBtn.type='button';
+   rrBtn.onclick=()=>runTool(()=>createRoundedRectangleProfile(featureValue(scalar(rrW.input.value),doc),featureValue(scalar(rrD.input.value),doc),featureValue(scalar(rrR.input.value),doc)));
+   toolsPanel.append(toolRow(rrW.wrap,rrD.wrap,rrR.wrap,rrBtn));
 
-   const polySides=numInput(t('Sides'),'6','48px'),polyRad=numInput(t('Radius (mm)'),'15');
+   const slotLen=numInput(t('Slot length (mm)'),'40'),slotWid=numInput(t('Slot width (mm)'),'14'),slotAng=numInput(t('Angle (°)'),'0','52px');
+   const slotBtn=element('button',t('Make slot'));slotBtn.type='button';
+   slotBtn.onclick=()=>runTool(()=>createSlotProfile(featureValue(scalar(slotLen.input.value),doc),featureValue(scalar(slotWid.input.value),doc),[0,0],featureValue(scalar(slotAng.input.value),doc,'deg')));
+   toolsPanel.append(toolRow(slotLen.wrap,slotWid.wrap,slotAng.wrap,slotBtn));
+
+   const polySides=numInput(t('Sides'),'6','48px'),polySize=numInput(t('Radius (mm)'),'15'),polyAng=numInput(t('Angle (°)'),'0','52px');
+   const polyFlat=element('input');polyFlat.type='checkbox';
+   const polyFlatWrap=element('label');polyFlatWrap.append(polyFlat,document.createTextNode(' '+t('Across flats')));
+   polyFlat.onchange=()=>{polySize.wrap.firstChild!.textContent=polyFlat.checked?t('Across flats (mm)'):t('Radius (mm)');};
    const polyBtn=element('button',t('Make polygon'));polyBtn.type='button';
-   polyBtn.onclick=()=>runTool(()=>createRegularPolygonProfile(featureValue(scalar(polySides.input.value),doc),featureValue(scalar(polyRad.input.value),doc)));
-   toolsPanel.append(toolRow(polySides.wrap,polyRad.wrap,polyBtn));
+   polyBtn.onclick=()=>runTool(()=>{
+    const size=featureValue(scalar(polySize.input.value),doc),ang=featureValue(scalar(polyAng.input.value),doc,'deg');
+    return createRegularPolygonProfile(featureValue(scalar(polySides.input.value),doc),polyFlat.checked?size/2:size,[0,0],polyFlat.checked,ang);
+   });
+   toolsPanel.append(toolRow(polySides.wrap,polySize.wrap,polyAng.wrap,polyFlatWrap,polyBtn));
 
    const cornerVal=numInput(t('Corner size (mm)'),'3');
    const filletBtn=element('button',t('Fillet corners'));filletBtn.type='button';

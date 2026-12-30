@@ -79,6 +79,93 @@ export function createRegularPolygonProfile(
   return { kind: 'outline', id: newId(), points };
 }
 
+/** Create a centered rounded rectangle outline with exact quarter-circle corner arcs (or clean degeneracies). */
+export function createRoundedRectangleProfile(
+  width: number,
+  depth: number,
+  radius: number,
+  center: SketchPoint = [0, 0],
+  angleDeg = 0,
+): SketchOutlineProfile {
+  if (!Number.isFinite(width) || !Number.isFinite(depth) || width <= 0 || depth <= 0) {
+    throw new Error(t('Rectangle width and depth must be positive.'));
+  }
+  const hw = width / 2, hd = depth / 2, maxR = Math.min(hw, hd);
+  if (!Number.isFinite(radius) || radius < 0 || radius > maxR + 1e-9) {
+    throw new Error(t('Corner radius exceeds half the smallest side'));
+  }
+  const r = Math.min(radius, maxR);
+  const rad = (angleDeg * Math.PI) / 180;
+  const place = (raw: SketchPoint[]): SketchPoint[] =>
+    Math.abs(rad) > 1e-9 ? raw.map((p) => rotatePoint(p, center, rad)) : raw.map(([x, y]) => pt(x, y));
+  if (r <= 1e-9) {
+    return {
+      kind: 'outline',
+      id: newId(),
+      points: place([
+        [center[0] - hw, center[1] - hd],
+        [center[0] + hw, center[1] - hd],
+        [center[0] + hw, center[1] + hd],
+        [center[0] - hw, center[1] + hd],
+      ]),
+    };
+  }
+  const iw = hw - r, id = hd - r;
+  if (iw <= 1e-9 && id <= 1e-9) {
+    return {
+      kind: 'outline',
+      id: newId(),
+      points: place([
+        [center[0] - r, center[1]],
+        [center[0] + r, center[1]],
+      ]),
+      bulges: [1, 1],
+    };
+  }
+  if (id <= 1e-9) {
+    return {
+      kind: 'outline',
+      id: newId(),
+      points: place([
+        [center[0] - iw, center[1] - r],
+        [center[0] + iw, center[1] - r],
+        [center[0] + iw, center[1] + r],
+        [center[0] - iw, center[1] + r],
+      ]),
+      bulges: [0, 1, 0, 1],
+    };
+  }
+  if (iw <= 1e-9) {
+    return {
+      kind: 'outline',
+      id: newId(),
+      points: place([
+        [center[0] + r, center[1] - id],
+        [center[0] + r, center[1] + id],
+        [center[0] - r, center[1] + id],
+        [center[0] - r, center[1] - id],
+      ]),
+      bulges: [0, 1, 0, 1],
+    };
+  }
+  const q = Math.SQRT2 - 1;
+  return {
+    kind: 'outline',
+    id: newId(),
+    points: place([
+      [center[0] - iw, center[1] - hd],
+      [center[0] + iw, center[1] - hd],
+      [center[0] + hw, center[1] - id],
+      [center[0] + hw, center[1] + id],
+      [center[0] + iw, center[1] + hd],
+      [center[0] - iw, center[1] + hd],
+      [center[0] - hw, center[1] + id],
+      [center[0] - hw, center[1] - id],
+    ]),
+    bulges: [0, q, 0, q, 0, q, 0, q],
+  };
+}
+
 /** Convert a rectangle or outline into an outline point/bulge array for corner editing. */
 function profileToOutline(
   profile: SketchProfile,

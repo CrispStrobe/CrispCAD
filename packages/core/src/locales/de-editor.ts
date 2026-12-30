@@ -2075,4 +2075,9 @@ export const messages: Record<string,string> = {
   "Sweep angle": "Umlaufwinkel",
   "Polar repeat sweep must be nonzero": "Der Umlaufwinkel der Kreisanordnung darf nicht null sein",
   "CAD Script polarRepeat, polarRepeat2d, repeat2d and mirror2d require document version 122": "CAD Script polarRepeat, polarRepeat2d, repeat2d und mirror2d erfordern Dokumentversion 122",
+  "Rectangle width and depth must be positive.": "Breite und Tiefe des Rechtecks müssen positiv sein.",
+  "Make rounded rectangle": "Abgerundetes Rechteck erstellen",
+  "Across flats (mm)": "Schlüsselweite (mm)",
+  "Rounded rectangle": "Abgerundetes Rechteck",
+  "Measure across flats": "Schlüsselweite messen",
 };

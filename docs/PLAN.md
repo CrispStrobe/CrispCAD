@@ -46,12 +46,11 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | Order | Task | Note |
 |---|---|---|
 | 1 | P51 the current `main` to TestFlight and CrispWright | S |
-| 2 | P55 Interactive sketcher & face-sketch shape UI parity | S |
-| 3 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
-| 4 | P37 printed joints | waiting for test prints |
-| 5 | P2 BrickWright `main` gates | other sessions own most of it |
-| 6 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 7 | P41 small follow-ups | P23 USD BRep upstream items only |
+| 2 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
+| 3 | P37 printed joints | waiting for test prints |
+| 4 | P2 BrickWright `main` gates | other sessions own most of it |
+| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 6 | P41 small follow-ups | P23 USD BRep upstream items only |
 | later | P6, P9, P10 | |
 | owner | P11 owner decisions and device work | |
 
@@ -62,8 +61,6 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P51. Publish the current `main` (S).** Two parts remain for TestFlight and the editor in CrispWright.
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
 - *CrispWright* — follow the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09) for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) and the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058). Check the browser results against the merge candidates and rerun affected checks after integration changes. The hosted CAD browser jobs require the `ci:browser` label. Update the table above when the SDK reaches CrispWright `main`.
-
-**P55. Interactive sketcher and face-sketch shape UI parity (S).** Expose rounded rectangle in the 2D sketcher and slot/polygon/angle shape options in the interactive face-sketch tool (`packages/editor/src/face-sketch-tool.ts`, `packages/editor/src/sketcher.ts`), with 44 px touch targets, German translations, and `chromium` + `ipad` Playwright coverage. **Done when** unit and `chromium`/`ipad` Playwright specs pass.
 
 ### In work and waiting
 

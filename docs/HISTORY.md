@@ -11,6 +11,32 @@ Newest first.
 
 ## 2026-12-30
 
+### Interactive 2D sketcher & face-sketch shape UI parity (P55)
+
+- **Core rounded-rectangle profile (`packages/core/src/sketch-modify.ts`, `index.ts`):**
+  Added `createRoundedRectangleProfile(width, depth, radius, center, angleDeg)` producing
+  exact 4-arc filleted profiles (`bulge = sqrt(2) - 1`), cleanly handling sharp, stadium,
+  circle, and rotated degeneracies while validating positive dimensions and corner radius bounds.
+- **Interactive 2D sketcher (`packages/editor/src/sketcher.ts`, `icons.ts`, `style.ts`):**
+  Added `Rounded rectangle` as a variant in the `Rectangle` toolbar flyout (persistent
+  `Corner radius` field visible before click 1, default `3 mm`, clamped fillet preview,
+  exact 8-curve closed profile) and `Measure across flats` toggle on the `Polygon` tool
+  (live `Across flats` input computing `r = (flat / 2) / cos(pi / n)` for exact wrench/nut
+  pockets on planes and 3D faces). Updated `.sketch-live button.icon-button` on
+  `@media(pointer:coarse)` from `42px` to `44px` (`min-width`/`min-height: 44px`).
+- **Sketch panel parity & German i18n (`packages/editor/src/sketch-panel.ts`, `packages/core/src/locales/de-editor.ts`):**
+  Added `Make rounded rectangle` (`Width`, `Depth`, `Corner radius`), slot `Angle (°)`,
+  and polygon `Across flats` + `Angle (°)` inputs, plus all German translations
+  (`npm run check:i18n`: 8,867 messages, 10,013 references). No document schema bump.
+
+Verified locally: `npm run build`, `npm run check:i18n`, 67/67 Vitest across
+`tests/sketch-rounded-rect.test.ts` (3/3, including Manifold + Exact B-rep 4-cylinder
+check), `tests/sketch-modify.test.ts`, `tests/sketch-made.test.ts`, and
+`tests/sketch-drawing.test.ts`, plus 4/4 Playwright in
+`tests/browser/sketch-shapes-parity.spec.ts` on `chromium` and `ipad` (verifying 44 px
+touch targets, exact 8-curve rounded-rectangle extrusion, and exact 7 mm across-flats
+hex nut pocket cut on a 3D face).
+
 ### Scope speculative contact admission to slider mechanisms
 
 Jolt can still find candidates within 2 mm in a qualifying world.

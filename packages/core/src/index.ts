@@ -172,7 +172,7 @@ export {addCoil,addThread,coilProgram,parseHelixCommand,parseThreadSize,threadLa
 export type {CoilRequest,HelixPlacement} from './helix-commands.js';
 export {sketchPlaneFrame,buildSketchLoftSource,buildSketchPipeSource,buildSketchSweepSource,resampleClosed2D} from './loft-sweep.js';
 export {buildProjectedSketchProfile,offsetClosedPolygon2D,resolvePlaneChoice} from './sketch-project.js';
-export {createSlotProfile,createRegularPolygonProfile,filletSketchProfile,chamferSketchProfile,mirrorSketchProfile,patternSketchProfileLinear,patternSketchProfileCircular} from './sketch-modify.js';
+export {createRoundedRectangleProfile,createSlotProfile,createRegularPolygonProfile,filletSketchProfile,chamferSketchProfile,mirrorSketchProfile,patternSketchProfileLinear,patternSketchProfileCircular} from './sketch-modify.js';
 export {reviewDocument,formatModelReview} from './model-review.js';
 export type {ReviewSeverity,ModelReviewFinding,ModelReviewSummary,ModelReviewReport} from './model-review.js';
 export {arcSteps,pathContour} from './code-path.js';

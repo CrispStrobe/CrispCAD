@@ -49,7 +49,7 @@ export interface SketcherOptions {
  /** Reads a DXF or SVG as a sketch. */
  read?(file:File):Promise<SketchProfile>;
 }
-export type SketcherTool='select'|'point'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
+export type SketcherTool='select'|'point'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'rounded-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
 type P=readonly [number,number];
 interface Field {key:string;sign:string;label:string;unit:'mm'|'°'|''|'text';min?:number}
 interface Made {next?:string;after?:string;closed?:boolean;/** The maker that was made. */made?:string;values:Record<string,number>}
@@ -116,7 +116,7 @@ export function mountSketcher(options:SketcherOptions){
  let base=options.profile?drawingFromProfile(options.profile,doc):emptyDrawing(`sketch-${Math.random().toString(36).slice(2,10)}`),good=base,freedom:DrawingFreedom|undefined;
  let areaChoice:DrawnAreaChoice[]|undefined=base.areas,past:SketchDrawingProfile[]=[],future:SketchDrawingProfile[]=[],goodPast=0,epoch=0,ended=false;
  let tool:SketcherTool='select',placed:DrawnPlace[]=[],after:string|undefined,chainStart:string|undefined,typed=new Map<string,string>(),cursor:{raw:SketchPoint;place:DrawnPlace}|undefined,hover:string|undefined,hoverArea=-1,helper=false,wrong=new Set<string>();
- let selected=new Set<string>(),picked:{points:string[];curves:string[]}={points:[],curves:[]},along:'x'|'y'|undefined,editing:string|undefined,remaking:string|undefined,font:SketchFont='sans',sides=6,tips=5,corner:FeatureScalar|undefined,offsetChain:string[]=[],row=true;
+ let selected=new Set<string>(),picked:{points:string[];curves:string[]}={points:[],curves:[]},along:'x'|'y'|undefined,editing:string|undefined,remaking:string|undefined,font:SketchFont='sans',sides=6,tips=5,corner:FeatureScalar|undefined,roundCorner:FeatureScalar=3,acrossFlats=false,offsetChain:string[]=[],row=true;
  const solver=openDrawingSolver(doc);
  const mm=()=>view.scaleAt(world(cursor?.raw??[0,0])),tolerance=()=>9*mm();
  /** Round lengths that fit the zoom: 0.1, 0.5, 1, 5 … */
@@ -136,7 +136,7 @@ export function mountSketcher(options:SketcherOptions){
  act('save','Save sketch',t('Save the sketch'),()=>finish(false));act('close','Close',t('Leave without a change'),()=>leave());
  const variants:[string,[SketcherTool,string,string][]][]=[
   ['select',[['select','Select',t('Select and drag')]]],['point',[['point','Draw point',t('Draw point')]]],['line',[['line','Draw line',t('Line (L); A: arc')]]],['arc',[['arc','Draw arc',t('Arc (A)')]]],['curve',[['curve','Draw curve',t('Curve through points')]]],
-  ['rectangle',[['rectangle','Draw rectangle',t('Rectangle (R)')],['middle-rectangle','Draw rectangle from middle',t('Rectangle from its middle')]]],
+  ['rectangle',[['rectangle','Draw rectangle',t('Rectangle (R)')],['middle-rectangle','Draw rectangle from middle',t('Rectangle from its middle')],['rounded-rectangle','Draw rounded rectangle',t('Rounded rectangle')]]],
   ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')]]],['text',[['text','Draw text',t('Text')]]],
   ['fillet',[['fillet','Round edges',t('Round corners')],['chamfer','Bevel edges',t('Bevel corners')]]],['trim',[['trim','Trim lines',t('Trim (T)')]]],['offset',[['offset','Offset lines',t('Offset (O)')]]],
   ['mirror',[['mirror','Mirror',t('Mirror')]]],['pattern',[['pattern','Pattern',t('Pattern')]]],['transform',[['transform','Turn and size',t('Turn and size')]]],['size',[['size','Set size',t('Set a size (D)')]]]];
@@ -203,9 +203,10 @@ export function mountSketcher(options:SketcherOptions){
   line:()=>placed.length?[{key:'l',sign:'↔',label:t('Length'),unit:'mm'},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}]:[],
   arc:()=>placed.length===2||placed.length===1&&after?[{key:'r',sign:'R',label:t('Radius'),unit:'mm'}]:placed.length?[{key:'l',sign:'↔',label:t('Length'),unit:'mm'}]:[],
   rectangle:()=>placed.length?[{key:'w',sign:'↔',label:t('Width'),unit:'mm'},{key:'h',sign:'↕',label:t('Height'),unit:'mm'},{key:'r',sign:'◜',label:t('Corner radius'),unit:'mm',min:0}]:[],
+  'rounded-rectangle':()=>[...(placed.length?[{key:'w',sign:'↔',label:t('Width'),unit:'mm' as const},{key:'h',sign:'↕',label:t('Height'),unit:'mm' as const}]:[]),{key:'r',sign:'◜',label:t('Corner radius'),unit:'mm',min:0}],
   circle:()=>placed.length?[{key:'d',sign:'⌀',label:t('Diameter'),unit:'mm'}]:[],
   ellipse:()=>placed.length===1?[{key:'d',sign:'↔',label:t('Width'),unit:'mm'}]:placed.length?[{key:'e',sign:'↕',label:t('Height'),unit:'mm'}]:[],
-  polygon:()=>[...(placed.length?[{key:'d',sign:'⌀',label:t('Diameter'),unit:'mm' as const}]:[]),{key:'n',sign:'#',label:t('Sides'),unit:'',min:3}],
+  polygon:()=>[...(placed.length?[{key:'d',sign:acrossFlats?'↔':'⌀',label:acrossFlats?t('Across flats'):t('Diameter'),unit:'mm' as const}]:[]),{key:'n',sign:'#',label:t('Sides'),unit:'',min:3}],
   star:()=>[...(placed.length?[{key:'d',sign:'⌀',label:t('Diameter'),unit:'mm' as const}]:[]),{key:'n',sign:'#',label:t('Tips'),unit:'',min:3}],
   slot:()=>placed.length===1?[{key:'l',sign:'↔',label:t('Length'),unit:'mm'}]:placed.length?[{key:'w',sign:'↕',label:t('Width'),unit:'mm'}]:[],
   fillet:()=>[{key:'r',sign:'R',label:t('Radius'),unit:'mm'}],chamfer:()=>[{key:'r',sign:'◺',label:t('Bevel'),unit:'mm'}],
@@ -276,11 +277,15 @@ export function mountSketcher(options:SketcherOptions){
    const p=placePoint(d,a),l=given('l'),u=unit(a.at,place.at),at=l?[a.at[0]+u[0]*l.v,a.at[1]+u[1]*l.v] as SketchPoint:place.at;if(dist(a.at,at)<.005)return undefined;values.l=dist(a.at,at);d.line(p,d.point(at),true);return {values};
   }
   if(tool==='curve'&&a){const points=[...placed,place].filter((p,i,all)=>!i||dist(p.at,all[i-1].at)>.005),closed=points.length>3&&dist(points[0].at,points[points.length-1].at)<.005;if(points.length<2)return undefined;return result({made:d.curveThrough((closed?points.slice(0,-1):points).map(p=>placePoint(d,p)),value,closed)});}
-  if((tool==='rectangle'||tool==='middle-rectangle')&&a){
-   const middle=tool==='middle-rectangle',w=given('w'),h=given('h'),r=given('r'),k=middle?.5:1,sx=place.at[0]<a.at[0]?-1:1,sy=place.at[1]<a.at[1]?-1:1,at:SketchPoint=[w?a.at[0]+sx*w.v*k:place.at[0],h?a.at[1]+sy*h.v*k:place.at[1]];
+  if((tool==='rectangle'||tool==='middle-rectangle'||tool==='rounded-rectangle')&&a){
+   const middle=tool==='middle-rectangle',rounded=tool==='rounded-rectangle',w=given('w'),h=given('h'),r=given('r'),k=middle?.5:1,sx=place.at[0]<a.at[0]?-1:1,sy=place.at[1]<a.at[1]?-1:1,at:SketchPoint=[w?a.at[0]+sx*w.v*k:place.at[0],h?a.at[1]+sy*h.v*k:place.at[1]];
    if(Math.abs(at[0]-a.at[0])<.005||Math.abs(at[1]-a.at[1])<.005)return undefined;placePoint(d,a);if(!w&&!h)placePoint(d,place);
-   const {corners:c}=middle?d.centredRectangle(a.at,at):d.rectangle(a.at,at);if(w)d.rule({kind:'distance',a:c[0],b:c[1],value:w.raw});if(h)d.rule({kind:'distance',a:c[1],b:c[2],value:h.raw});if(r&&r.v>0)d.fillets(c,r.v,r.raw);
-   values.w=Math.abs(at[0]-a.at[0])/k;values.h=Math.abs(at[1]-a.at[1])/k;values.r=r?.v??0;return result();
+   const {corners:c}=middle?d.centredRectangle(a.at,at):d.rectangle(a.at,at);if(w)d.rule({kind:'distance',a:c[0],b:c[1],value:w.raw});if(h)d.rule({kind:'distance',a:c[1],b:c[2],value:h.raw});
+   const width=Math.abs(at[0]-a.at[0])/k,height=Math.abs(at[1]-a.at[1])/k;
+   const rRaw=r?.raw??(rounded?roundCorner:undefined),rDesired=r?r.v:rounded?value(roundCorner):0,maxR=Math.min(width,height)/2-.01;
+   const rApplied=rDesired>0&&maxR>.01?Math.min(rDesired,maxR):0;
+   if(rApplied>0)d.fillets(c,rApplied,rRaw!==undefined&&rApplied===rDesired?rRaw:rApplied);
+   values.w=width;values.h=height;values.r=rApplied;return result();
   }
   if(tool==='circle'&&a){
    const size=given('d'),free=!place.label,r=size?size.v/2:free?Math.max(step(),Math.round(2*dist(a.at,raw)/step())*step())/2:dist(a.at,place.at);if(r<.005)return undefined;
@@ -291,9 +296,16 @@ export function mountSketcher(options:SketcherOptions){
    const tip:SketchPoint=[a.at[0]+u[0]*half,a.at[1]+u[1]*half],e=given('e'),other=!b?half/2:e?e.v/2:Math.abs(-(raw[0]-a.at[0])*u[1]+(raw[1]-a.at[1])*u[0]);if(!b)values.d=2*half;else values.e=2*other;if(other<.005)return undefined;d.ellipse(a.at,tip,other);return result();
   }
   if((tool==='polygon'||tool==='star')&&a){
-   const size=given('d'),u=unit(a.at,place.at),r=size?size.v/2:dist(a.at,place.at);if(r<.005)return undefined;placePoint(d,a);const tip:SketchPoint=[a.at[0]+u[0]*r,a.at[1]+u[1]*r];
-   const n=Math.round(given('n')?.v??(tool==='star'?tips:sides));if(tool==='polygon'){const {circle}=d.polygon(a.at,tip,n);if(size)d.rule({kind:'diameter',curve:circle,value:size.raw});}else{const before=new Set(d.curves.map(c=>c.id));d.star(a.at,tip,n);const outer=d.curves.find(c=>!before.has(c.id)&&c.kind==='circle')!;if(size)d.rule({kind:'diameter',curve:outer.id,value:size.raw});}
-   values.d=2*r;values.n=n;return result();
+   const n=Math.round(given('n')?.v??(tool==='star'?tips:sides)),cosHalf=Math.cos(Math.PI/Math.max(3,n));
+   const size=given('d'),u=unit(a.at,place.at),r=size?(tool==='polygon'&&acrossFlats?(size.v/2)/cosHalf:size.v/2):dist(a.at,place.at);if(r<.005)return undefined;placePoint(d,a);const tip:SketchPoint=[a.at[0]+u[0]*r,a.at[1]+u[1]*r];
+   if(tool==='polygon'){
+    const {circle}=d.polygon(a.at,tip,n);
+    if(size){
+     const diaRule:FeatureScalar=acrossFlats?(typeof size.raw==='number'?Number((size.raw/cosHalf).toPrecision(12)):`(${size.raw})/cos(${180/n})`):size.raw;
+     d.rule({kind:'diameter',curve:circle,value:diaRule});
+    }
+   }else{const before=new Set(d.curves.map(c=>c.id));d.star(a.at,tip,n);const outer=d.curves.find(c=>!before.has(c.id)&&c.kind==='circle')!;if(size)d.rule({kind:'diameter',curve:outer.id,value:size.raw});}
+   values.d=tool==='polygon'&&acrossFlats?2*r*cosHalf:2*r;values.n=n;return result();
   }
   if(tool==='slot'&&a){
    if(!b){const l=given('l'),u=unit(a.at,place.at),long=l?l.v:dist(a.at,place.at);if(long<.005)return undefined;values.l=long;d.line(d.point(a.at),d.point([a.at[0]+u[0]*long,a.at[1]+u[1]*long]),true);return {values};}
@@ -323,7 +335,7 @@ export function mountSketcher(options:SketcherOptions){
   return undefined;
  }
  /** How many clicks a tool takes before its last one. */
- const clicks:Partial<Record<SketcherTool,number>>={point:0,line:1,rectangle:1,'middle-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
+ const clicks:Partial<Record<SketcherTool,number>>={point:0,line:1,rectangle:1,'middle-rectangle':1,'rounded-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
  function reset(){placed=[];after=undefined;chainStart=undefined;typed.clear();offsetChain=[];picked={points:[],curves:[]};along=undefined;editing=undefined;remaking=undefined;}
  function setTool(next:SketcherTool){
   // An arc goes on from the line that was just drawn, and the other way round.
@@ -353,6 +365,7 @@ export function mountSketcher(options:SketcherOptions){
  }
  function commit(place:DrawnPlace,raw:P){
   if(tool==='polygon'||tool==='star'){const n=given('n');if(n){if(tool==='star')tips=Math.round(n.v);else sides=Math.round(n.v);}}
+  if(tool==='rounded-rectangle'){const r=given('r');if(r)roundCorner=r.raw;}
   const first=placed[0],made=apply(d=>{const m=make(d,place,raw);if(!m)throw new Error(t('Give it a size first.'));return m;});if(!made)return;
   if((tool==='line'||tool==='arc')&&made.next&&!made.closed){
    const id=made.next;if(!chainStart)chainStart=Object.keys(base.points).find(p=>dist(base.points[p],first.at)<1e-6);
@@ -718,10 +731,11 @@ export function mountSketcher(options:SketcherOptions){
  const makerNow=():Record<string,number|string>=>{const m=maker();return !m?{}:m.kind==='rows'?{n:m.count,x:m.across,m:m.rows??1,y:m.up??m.across}:m.kind==='round'?{n:m.count,a:m.angle}:m.kind==='text'?{t:m.text,s:m.size,a:m.angle}:{};};
  let liveFor='';
  function drawLive(candidate:ReturnType<typeof measured>){
-  const list=fields(),key=`${tool}|${editing??''}|${remaking??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}`;if(!list.length&&!(tool==='curve'&&placed.length>1)){live.hidden=true;liveFor='';return;}
+  const list=fields(),key=`${tool}|${editing??''}|${remaking??''}|${list.map(f=>f.key).join()}|${candidate&&picked.points.length===2}|${tool==='polygon'&&acrossFlats}`;if(!list.length&&!(tool==='curve'&&placed.length>1)){live.hidden=true;liveFor='';return;}
   if(liveFor!==key){
-   liveFor=key;live.replaceChildren(...list.map(f=>{const wrap=el('label',''),input=el('input');input.type='text';input.inputMode=f.unit==='text'?'text':'decimal';if(f.unit==='text')input.classList.add('sketch-words');input.autocomplete='off';input.spellcheck=false;input.dataset.key=f.key;input.setAttribute('aria-label',f.unit&&f.unit!=='text'?`${f.label} (${f.unit})`:f.label);wrap.title=f.label;wrap.append(el('span','',f.sign),input);input.value=typed.get(f.key)??'';input.oninput=()=>{typed.set(f.key,input.value);input.toggleAttribute('aria-invalid',!!input.value.trim()&&!given(f.key));if(f.key==='r'&&(tool==='fillet'||tool==='chamfer')&&given('r'))corner=given('r')!.raw;draw();};return wrap;}));
+   liveFor=key;live.replaceChildren(...list.map(f=>{const wrap=el('label',''),input=el('input');input.type='text';input.inputMode=f.unit==='text'?'text':'decimal';if(f.unit==='text')input.classList.add('sketch-words');input.autocomplete='off';input.spellcheck=false;input.dataset.key=f.key;input.setAttribute('aria-label',f.unit&&f.unit!=='text'?`${f.label} (${f.unit})`:f.label);wrap.title=f.label;wrap.append(el('span','',f.sign),input);input.value=typed.get(f.key)??'';input.oninput=()=>{typed.set(f.key,input.value);input.toggleAttribute('aria-invalid',!!input.value.trim()&&!given(f.key));if(f.key==='r'&&(tool==='fillet'||tool==='chamfer')&&given('r'))corner=given('r')!.raw;if(f.key==='r'&&tool==='rounded-rectangle'&&given('r'))roundCorner=given('r')!.raw;draw();};return wrap;}));
    if(candidate&&picked.points.length===2)live.append(...([['Straight',t('Straight distance'),undefined],['Across',t('Distance across'),'x'],['Up',t('Distance up'),'y']] as const).map(([icon,label,way])=>{const b=iconButton(icon,label,()=>{along=way;typed.clear();liveFor='';draw();focusLive();});b.setAttribute('aria-pressed',String(along===way));return b;}));
+   if(tool==='polygon'){const b=iconButton('Across flats',t('Measure across flats'),()=>{acrossFlats=!acrossFlats;liveFor='';draw();});b.setAttribute('aria-pressed',String(acrossFlats));live.append(b);}
    if(editing)live.append(iconButton('Delete',t('Remove this size'),()=>{const id=editing!;reset();apply(d=>d.removeRule(id));}));
    if(tool==='text'||maker()?.kind==='text'){
     const pick=el('select');pick.setAttribute('aria-label',t('Font'));pick.title=t('Font');for(const [v,name] of [['sans',t('Plain')],['serif',t('With serifs')],['mono',t('Typewriter')]] as const){const o=el('option','',name);o.value=v;pick.append(o);}
@@ -731,7 +745,7 @@ export function mountSketcher(options:SketcherOptions){
    }
    if(tool==='curve'||tool==='pattern'||tool==='transform'||tool==='text'||tool==='size'||editing||remaking)live.append(iconButton('Save sketch',t('Apply'),()=>enter()));
   }
-  const rule=editing?(base.rules??[]).find(r=>r.id===editing):undefined,now:Record<string,number|string>={...made?.values,...(tool==='fillet'||tool==='chamfer'?{r:cornerSize()}:{}),...(tool==='polygon'?{n:sides}:tool==='star'?{n:tips}:{}),...(candidate?{v:candidate.value}:{}),...makerNow(),...(rule&&'value' in rule?{v:rule.value}:{})};
+  const rule=editing?(base.rules??[]).find(r=>r.id===editing):undefined,now:Record<string,number|string>={...(tool==='rounded-rectangle'?{r:roundCorner}:{}),...made?.values,...(tool==='fillet'||tool==='chamfer'?{r:cornerSize()}:{}),...(tool==='polygon'?{n:sides}:tool==='star'?{n:tips}:{}),...(candidate?{v:candidate.value}:{}),...makerNow(),...(rule&&'value' in rule?{v:rule.value}:{})};
   for(const input of live.querySelectorAll('input')){const k=input.dataset.key!;if(typed.has(k)&&(typed.get(k)!.trim()||focused()===input))continue;const text=typeof now[k]==='string'?now[k] as string:now[k]===undefined?'':shown(now[k] as number);if(input.value!==text){input.value=text;if(focused()===input)input.select();}}
   live.hidden=false;const box=viewHost.getBoundingClientRect(),size=live.getBoundingClientRect();
   const lines=rule?sizeLines(rule,base):candidate?sizeLines({id:'new',...candidate} as DrawnRule,base):undefined,pinned=tool==='pattern'||tool==='transform',spot=maker()&&makerSpot(base,maker()!),s=lines?project(lines.at):spot?project(spot):pinned?project(centreOfSelection()):cursor?project(cursor.place.at):undefined;
