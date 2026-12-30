@@ -11,6 +11,28 @@ Newest first.
 
 ## 2026-12-30
 
+### Qualify a native CCD rebound fix
+
+A parallel wall 1 mm away delayed restitution by one solver step in
+four fast-impact trials on bw.11. The native candidate limits the
+secondary touch query to the lesser of the penetration slop and
+speculative distance. The four impacts now reverse from 2.4 m/s to
+about −0.24 m/s on the first step.
+
+Both production compat modules in the candidate pack passed all 16
+[wall cases and eight support drops](ROBOT-REDESIGN.md#checking-the-ccd-rebound-candidate)
+at 200 and 400 Hz. The eight drop measurements were identical on bw.11
+and the candidate. The fork regressions retained the non-gear hash
+`f7b0121879392938`. All nine exports initialized.
+
+CrispCAD at `a3f18260` built against the packed candidate and passed the
+24-case speculative-contact probe, eight fast-impact comparisons, and
+all six full robot cycles. A worker-only build using the production
+Vite settings passed the Quasar, Titan and Cyclone checks in Chromium.
+Both engine payloads in the bundle matched the candidate byte for
+byte. The candidate version is `1.1.0-bw.11-ccd.1`. The current
+CrispCAD dependency is bw.11.
+
 ### Exact B-rep lowering for disk `minkowski2d`, tapered/twisted `extrudeProfile`, and co-planar prism `hull`
 
 - **Exact `minkowski2d` (`packages/exact/src/lower-cad-script.ts`, `face-names.ts`):**

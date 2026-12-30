@@ -88,6 +88,8 @@ joint; a real weighed and timed print against the estimate. **Done when** each m
 **P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off): look again at the next USD BRep release.
+- Qualify the [native CCD fix](ROBOT-REDESIGN.md#checking-the-ccd-rebound-candidate) for the next shared Jolt release,
+  then update the CrispCAD dependency and verify the packaged BrickWright worker with the released archive.
 
 ### Later
 
