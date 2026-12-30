@@ -11,6 +11,27 @@ Newest first.
 
 ## 2026-12-30
 
+### P41. Recheck USD BRep 1.1.0 and 2.0.0
+
+Ran the elbow union from `tests/exact-kernel-base.test.ts` and the rounded tetrahedron from
+`tests/exact-cross-check.test.ts` against the upstream Linux x86-64 Python wheels for 1.0.2,
+[1.1.0](https://github.com/NVIDIA-Omniverse/usd-brep/releases/tag/v1.1.0) and
+[2.0.0](https://github.com/NVIDIA-Omniverse/usd-brep/releases/tag/v2.0.0). Intersecting a box with
+a tilted box produced the same four face planes as the tetrahedron fixture. Its unrounded volume
+was 4,500 mm³ in all three wheels.
+
+- The elbow loses 5.099% of the reference volume in one multi-part union and 98.737% when
+  joined pairwise in the same order. The multi-part result reports two manifold solids and is
+  smaller than the control with the ball omitted. Rotating the ball around its center yields
+  one solid within 0.01% of the reference in every wheel.
+- For a 2 mm fillet on the tetrahedron, the inner offset tetrahedron expanded by a 2 mm sphere
+  gives a reference volume of 4,047.047 mm³. The kernel reports 4,049.057 mm³ in 1.0.2
+  (+0.050%) and 4,042.261 mm³ in the newer wheels (−0.118%). All three yield the same
+  4,039.430 mm³ tessellated volume at 0.001 mm chord tolerance. The 0.5 mm fillet's kernel
+  volume is within 0.002% of its reference. The rounded box control agrees to 0.00005 mm³.
+
+The probe measured upstream behavior. CrispCAD keeps its existing WASM pin and P23a checks.
+
 ### P2. Verify the CrispWright browser gates
 
 [Run 49448611039](https://github.com/CrispStrobe/crispwright/actions/runs/49448611039) timed out

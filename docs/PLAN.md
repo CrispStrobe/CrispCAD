@@ -81,8 +81,8 @@ help, and what they stumbled on is fixed or listed.
 joint; a real weighed and timed print against the estimate. **Done when** each measurement is in the profile or HISTORY.md. List: [PRINTING.md](PRINTING.md).
 
 **P41. Small follow-ups (each S, take along).**
-- P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
-  0.24 % off): look again at the next USD BRep release.
+- P23: retest the elbow union and non-square fillets when USD BRep ships a release after 2.0.0.
+  See [the upstream comparison](HISTORY.md#p41-recheck-usd-brep-110-and-200) for the controls.
 
 ### Later
 
