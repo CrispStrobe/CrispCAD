@@ -14,7 +14,7 @@ import type {ExactCommandHost} from '@brickwright/cad-core';
 import {createExactBackend,EXACT_LIMITS_TABLET,exactKernelIdentity,igesToStep,readIges,runExactRequest} from '@brickwright/cad-exact';
 import type {ExactBackend} from '@brickwright/cad-exact';
 import {createCodeHost} from '../apps/mcp/host.mjs';
-import {igesFixtures,writeIgesFixture} from './iges-fixture-writer.js';
+import {igesFixtures,ref,writeIgesFixture} from './iges-fixture-writer.js';
 
 const FIXTURES='tests/fixtures/iges';
 let exact:ExactBackend;
@@ -86,6 +86,19 @@ describe('solids against analytic values',()=>{
   expect(bodies[0].brep.text.startsWith('ISO-10303-21;')).toBe(true);
   session.dispose();
  },120_000);
+ it('keeps a solid root when its directory entry equals a conical surface radius',()=>{
+  const box=igesFixtures()['box-brep.igs'];
+  const solidDe=2*box.entities.findIndex(e=>e.type===186)+1;
+  const point=box.entities.length+1;
+  const bytes=new TextEncoder().encode(writeIgesFixture({...box,entities:[
+   ...box.entities,
+   {type:116,params:[0,0,0,0],status:[0,1,0,0]},
+   {type:123,params:[0,0,1],status:[0,1,0,0]},
+   {type:194,params:[ref(point),ref(point+1),solidDe,3]},
+  ]}));
+  const {bodies}=igesToStep(bytes,'box-and-cone.igs');
+  expect(bodies).toEqual([{name:'BOX',color:'#ff0000',faces:6}]);
+ });
  it('imports one plate from a group (402) containing a logically dependent solid (186)',async()=>{
   await expectSolids('sample-plate-with-holes.igs',[{volume:40000-1280*PI,area:10600+64*PI,min:[0,0,0],max:[80,50,10]}]);
  },120_000);

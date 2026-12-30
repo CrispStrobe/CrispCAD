@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-30
 
+### P6. Keep scalar surface parameters out of IGES references
+
+In NIST CTC 02, the solid was at directory entry 3 and several conical surfaces used a 3°
+semi-angle. The root scan mistook the angle for a reference to the solid. It now reads only
+the pointer positions for each analytic surface type and form.
+
+Six of the ten generated IGES files produce one exact solid, including CTC 02 in B-rep mode.
+Against the independent STEP measurements, the recovered solids agree within 0.0021% on volume,
+0.0001% on area and 0.000001 mm on bounds. The build, translation check and 20 IGES tests passed.
+See [the corpus notes](IGES-IMPORT.md#nist-combined-test-cases) for the other four inputs.
+
 ### P6. Import logically grouped IGES solids
 
 An Open CASCADE 7.7 export put its type 186 solid in a type 402 group and marked the solid as

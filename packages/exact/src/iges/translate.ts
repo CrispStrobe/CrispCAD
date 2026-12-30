@@ -748,7 +748,11 @@ class Translator{
      case 510:mark(e,[0,...range(3,n(1))]);break;
      case 308:mark(e,range(3,n(2)));break;
      case 408:mark(e,[0]);break;
-     case 190:case 192:case 194:case 196:case 198:mark(e,[0,1,2,3,4].filter(i=>i<this.params(e).length));break;
+     // Match analytic(): radii and semi-angles are scalars, even when they equal a DE.
+     case 190:mark(e,e.form===1?[0,1,2]:[0,1]);break;
+     case 192:mark(e,e.form===1?[0,1,3]:[0,1]);break;
+     case 194:case 198:mark(e,e.form===1?[0,1,4]:[0,1]);break;
+     case 196:mark(e,e.form===1?[0,2,3]:[0]);break;
     }
    }catch{/* reported when the entity itself is read */}
   }

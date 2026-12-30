@@ -90,3 +90,23 @@ side is a trimmed rational B-spline patch; sphere, cone, torus, a turned B-splin
 prism), the report, the refusals (also in German and over the tablet limit), exact work on an
 imported body, registry, MCP and CLI. `tests/browser/iges-import.spec.ts` imports from the File
 menu (desktop and `ipad`).
+
+## NIST combined test cases
+
+The external corpus trial uses [NIST's CTC 01–05 AP203 reference solids](https://www.nist.gov/ctl/smart-connected-systems-division/smart-connected-manufacturing-systems-group/mbe-pmi-0).
+Open CASCADE 7.9.3.1 writes each source as IGES B-rep (mode 1) and as trimmed faces (mode 0).
+Volume, surface area and bounds are compared with the STEP solid alone because CTC 02, 04 and 05
+also contain a separate sheet. The original STEP reader refuses those combined inputs under its
+closed-solid policy. The OCCT conversion and measurements serve as an independent test reference.
+
+| Case | B-rep | Trimmed faces |
+| --- | --- | --- |
+| CTC 01 | One solid | One solid |
+| CTC 02 | One solid | Four unmatched edges |
+| CTC 03 | One solid | One solid |
+| CTC 04 | One solid | Separate open face |
+| CTC 05 | Disconnected face boundary | Disconnected face boundary |
+
+In the CTC 05 B-rep export, the transformed end of the circular arc at directory entry 709
+differs from its referenced vertex by 0.0182347 mm. The file declares a 0.00242146 mm resolution.
+The boundary check refuses the gap in both export modes.
