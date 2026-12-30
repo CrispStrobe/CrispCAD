@@ -29,7 +29,6 @@ export const messages:Record<string,string>={
  'Exact measures ({0}):':'Exakte Messwerte ({0}):',
  'Exact kernel: load {0} ms · run {1} ms · WASM memory {2} MiB':'Exakter Kern: Laden {0} ms · Ausführung {1} ms · WASM-Speicher {2} MiB',
  'STEP export: {0} bodies, {1} KiB, exact B-rep ({2}).':'STEP-Export: {0} Körper, {1} KiB, exakte B-Rep ({2}).',
- 'The exact kernel exceeded 60 seconds; the request was stopped.':'Der exakte Kern hat 60 Sekunden überschritten; die Anfrage wurde gestoppt.',
  'The exact kernel did not finish within {0} seconds, so it was stopped. The model was not changed.':'Der exakte Kern ist nicht innerhalb von {0} Sekunden fertig geworden und wurde gestoppt. Das Modell wurde nicht geändert.',
  'The exact kernel ran out of memory for this job, so it was stopped. The model was not changed. Simplify the feature (fewer edges or holes) or run it on a computer.':'Dem exakten Kern ist für diesen Auftrag der Speicher ausgegangen, deshalb wurde er gestoppt. Das Modell wurde nicht geändert. Vereinfache das Feature (weniger Kanten oder Löcher) oder führe es auf einem Computer aus.',
  'The exact kernel failed and was restarted. The model was not changed. ({0})':'Der exakte Kern ist fehlgeschlagen und wurde neu gestartet. Das Modell wurde nicht geändert. ({0})',

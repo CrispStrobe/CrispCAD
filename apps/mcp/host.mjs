@@ -188,12 +188,12 @@ function validateArguments(definition,args,base64Limit=0){
   if(s.type==='object'){if(!value||typeof value!=='object'||Array.isArray(value)||Object.keys(value).length>64||Object.values(value).some(v=>typeof v==='string'?!v.trim()||v.length>256:!(Array.isArray(s.additionalProperties?.type)&&s.additionalProperties.type.includes(typeof v)&&(typeof v!=='number'||Number.isFinite(v)))))throw new Error(t`Invalid ${key}`);}
  }
 }
-/** Exact-kernel thread, started on the first exact request (60 s budget: the first call loads 9.4 MB of WebAssembly). */
-function createExactWorkerClient(){let worker,sequence=0,disposed=false;const pending=new Map();
+/** Exact-kernel thread, started on the first exact request. */
+function createExactWorkerClient(seconds){let worker,sequence=0,disposed=false;const pending=new Map();
  const fail=error=>{const previous=worker;worker=undefined;void previous?.terminate();for(const p of pending.values())p.reject(error);pending.clear();};
  return {run(request,signal){if(disposed)return Promise.reject(new Error(t('Geometry host closed')));if(signal?.aborted)return Promise.reject(new Error(t('Request cancelled')));
   if(!worker){worker=new Worker(new URL('./exact-worker.mjs',import.meta.url),{execArgv:[],stdout:true,stderr:true});worker.stdout.on('data',data=>process.stderr.write(data));worker.stderr.on('data',data=>process.stderr.write(data));const current=worker;worker.on('message',data=>{if(worker!==current)return;const p=pending.get(data.id);if(!p)return;pending.delete(data.id);if(data.error)p.reject(Object.assign(new Error(data.error),data.diagnostic?{diagnostic:data.diagnostic}:{}));else p.resolve(data.result);});worker.on('error',error=>{if(worker===current)fail(error);});worker.on('exit',()=>{if(worker===current)fail(new Error(t('Geometry worker exited')));});}
-  const id=++sequence;return new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);};const abort=()=>fail(new Error(t('Request cancelled')));const timer=setTimeout(()=>fail(new Error(t('The exact kernel exceeded 60 seconds; the request was stopped.'))),60000);pending.set(id,{resolve:value=>{cleanup();resolve(value);},reject:error=>{cleanup();reject(error);}});signal?.addEventListener('abort',abort,{once:true});try{worker.postMessage({id,locale:getLocale(),request:exactRequestMessage(request)});}catch(error){fail(error);}});
+  const id=++sequence;return new Promise((resolve,reject)=>{const cleanup=()=>{clearTimeout(timer);signal?.removeEventListener('abort',abort);};const abort=()=>fail(new Error(t('Request cancelled')));const timer=setTimeout(()=>fail(new Error(t`The exact kernel did not finish within ${seconds} seconds, so it was stopped. The model was not changed.`)),seconds*1000);pending.set(id,{resolve:value=>{cleanup();resolve(value);},reject:error=>{cleanup();reject(error);}});signal?.addEventListener('abort',abort,{once:true});try{worker.postMessage({id,locale:getLocale(),request:exactRequestMessage(request)});}catch(error){fail(error);}});
  },dispose(){disposed=true;fail(new Error(t('Geometry host closed')));}};
 }
 function createWorkerClient(){let worker,sequence=0,disposed=false;const pending=new Map();
@@ -210,7 +210,8 @@ export async function createCodeHost(options={}){
  const remember=(document,result)=>{shown={key:documentGeometryKey(document),result};};
  // With an editor connected, tool calls and the editor's own changes take turns.
  const inTurn=work=>{const next=turn.then(work);turn=next.catch(()=>{});return next;};
- const geometry=createWorkerClient(),exact=createExactWorkerClient(),kernels=[exactKernelIdentity];let projectPath=options.project?resolve(options.project):undefined,lockPath,lockHandle,archive,lastDisk,session,metadata,disposed=false;
+ const seconds=options.commandSeconds??DEFAULT_COMMAND_SECONDS;
+ const geometry=createWorkerClient(),exact=createExactWorkerClient(seconds),kernels=[exactKernelIdentity];let projectPath=options.project?resolve(options.project):undefined,lockPath,lockHandle,archive,lastDisk,session,metadata,disposed=false;
  async function persist(bytes){if(!projectPath)return;let current;try{current=await readFile(projectPath);}catch(error){if(error.code!=='ENOENT')throw error;}
   if((current===undefined)!==(lastDisk===undefined)||current&&lastDisk&&!current.equals(lastDisk))throw new Error(t('Project changed outside this session. Existing file and history were preserved.'));
   const temporary=`${projectPath}.${newId()}.tmp`;let file;try{file=await open(temporary,'wx',0o600);await file.writeFile(bytes);await file.sync();await file.close();file=undefined;await rename(temporary,projectPath);lastDisk=Buffer.from(bytes);}finally{await file?.close();await unlink(temporary).catch(()=>{});}
@@ -356,7 +357,6 @@ export async function createCodeHost(options={}){
  const selectedDefinitions=selectToolDefinitions(options.toolGroups);
  const definitions=selectedDefinitions.map(definition=>({...definition,description:t(definition.description)}));
  const localizedHelp={...codeHelp,examples:codeExamples.map(e=>({id:e.id,title:e.title[getLocale()],source:e.source,parameters:{}})),notes:codeHelp.notes.map(note=>t(note))};
- const seconds=options.commandSeconds??DEFAULT_COMMAND_SECONDS;
  /** One tool call: within the time limit, all or nothing. A model change is committed in one step at the end
   * (accept); stopped before it, nothing has changed. The answer says which of its texts come from the model and files. */
  async function limited(name,args,signal){

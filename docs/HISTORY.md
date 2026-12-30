@@ -11,6 +11,14 @@ Newest first.
 
 ## 2026-12-30
 
+### Honor the CLI and MCP time limit for exact work
+
+The exact worker previously stopped after 60 seconds even when the command had a longer time
+limit. Its timer now uses the same resolved budget as the CLI or MCP command. The CLI saved the
+663-face NIST CTC 02 B-rep as one exact body with a 120-second limit. The kernel reported 68.6 s
+and 823 MiB of WASM memory on the VPS. A short-limit import stopped with the saved project
+byte-for-byte unchanged. The package build, translation check and 11 exact and loss-guard tests passed.
+
 ### P6. Keep scalar surface parameters out of IGES references
 
 In NIST CTC 02, the solid was at directory entry 3 and several conical surfaces used a 3°
