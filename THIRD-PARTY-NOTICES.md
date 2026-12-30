@@ -138,7 +138,7 @@ Runtime dependencies:
   (Ruwan Egodagamage / Boost.Polygon, Boost Software License 1.0). Loaded lazily in a
   Worker only when the user selects the Kiri:Moto slicing engine. The list of files in a Bambu Lab `.gcode.3mf`
   (`packages/geometry/src/slicer/bambu-package.ts`) follows its 3MF export.
-- Shared simulation physics package: Brickwright JoltPhysics.js 1.1.0-bw.11
+- Shared simulation physics package: Brickwright JoltPhysics.js 1.1.0-bw.12
   and Jolt Physics, MIT, copyright Jorrit Rouwe and contributors. The qualified
   fork release URL and integrity are pinned in package-lock.json. It is not
   currently bundled into the standalone editor UI.

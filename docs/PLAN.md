@@ -61,6 +61,7 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 **P51. Publish the current `main` (S).** Two parts remain for TestFlight and the editor in CrispWright.
 - *TestFlight build 49:* [IPAD.md](IPAD.md#testflight). Build number 48 is used. Sign only with the brickwright keychain, never the login keychain; launch it once in the simulator before uploading. **Done when** the build is `VALID`; submitting for App Review stays with the owner.
 - *CrispWright* — follow the [sync procedure](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09) for [#3057](https://github.com/CrispStrobe/crispwright/pull/3057) and the separate [Robot Lab changes](https://github.com/CrispStrobe/crispwright/pull/3058). Check the browser results against the merge candidates and rerun affected checks after integration changes. The hosted CAD browser jobs require the `ci:browser` label. Update the table above when the SDK reaches CrispWright `main`.
+  Adopt the [bw.12 engine pin](ROBOT-REDESIGN.md#checking-ccd-rebound-timing) for the host's Robots editor in the same sync.
 
 ### In work and waiting
 
@@ -88,8 +89,6 @@ joint; a real weighed and timed print against the estimate. **Done when** each m
 **P41. Small follow-ups (each S, take along).**
 - P23: kernel faults still in USD BRep 1.0.2 (elbow with a ball, refused by the P23a guard; non-square rounded corners up to
   0.24 % off): look again at the next USD BRep release.
-- Qualify the [native CCD fix](ROBOT-REDESIGN.md#checking-the-ccd-rebound-candidate) for the next shared Jolt release,
-  then update the CrispCAD dependency and verify the packaged BrickWright worker with the released archive.
 
 ### Later
 

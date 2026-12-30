@@ -83,7 +83,7 @@ describe('optional library Jolt collision qualification', () => {
     expect(report.selectedFile).toEqual(catalogue.assets[0].original);
     expect(report.quality.quality).not.toHaveProperty('collisionReport');
     expect(await isQualifiedCollision(JSON.parse(JSON.stringify(report)))).toBe(false);
-    for (const version of ['1.1.0-bw.9', '1.1.0-bw.10']) {
+    for (const version of ['1.1.0-bw.9', '1.1.0-bw.10', '1.1.0-bw.11']) {
       const historical = structuredClone(catalogue);
       historical.assets[0].quality!.collisionReport!.evidence.engineVersion = version;
       const summary = historical.assets[0].quality!.physics;

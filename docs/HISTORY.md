@@ -20,7 +20,7 @@ speculative distance. The four impacts now reverse from 2.4 m/s to
 about −0.24 m/s on the first step.
 
 Both production compat modules in the candidate pack passed all 16
-[wall cases and eight support drops](ROBOT-REDESIGN.md#checking-the-ccd-rebound-candidate)
+[wall cases and eight support drops](ROBOT-REDESIGN.md#checking-ccd-rebound-timing)
 at 200 and 400 Hz. The eight drop measurements were identical on bw.11
 and the candidate. The fork regressions retained the non-gear hash
 `f7b0121879392938`. All nine exports initialized.

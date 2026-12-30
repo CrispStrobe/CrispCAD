@@ -231,21 +231,21 @@ cycle fell from 0.98 to 0.12 mm.
 The gate checks that the graze and free-path controls follow their
 analytic paths, the direct hits rebound at about 26 mm/s, and
 changing the distant mechanism's policy preserves the traces within
-0.02 mm and 1 mm/s. The native search, face clipping and secondary
-CCD touch query retain the scene-wide distance. In a separate
+0.02 mm and 1 mm/s. In bw.11, the native search, face clipping and secondary CCD touch
+query all used the scene-wide distance. In a separate
 2,400 mm/s direct hit with a parallel wall 1 mm away, the secondary
 query delayed the bounce by one step when the distant mechanism
 enabled the wider search. See the
 [Jolt adapter contract](PHYSICS.md#implementation).
 
-### Checking the CCD rebound candidate
+### Checking CCD rebound timing
 
 A box hitting a wall at 2,400 mm/s should rebound at about 240 mm/s
 when restitution is 0.1. In the published bw.11 build, a parallel wall
 1 mm away caused that rebound to wait an extra step when the search
 distance was 2 mm. The second wall carries no impact load.
 
-The native candidate caps the secondary CCD query at the lesser of the
+The bw.12 compatibility builds cap the secondary CCD query at the lesser of the
 contact slop and the speculative distance. Two surfaces at the impact
 pose still share the rebound through the following discrete solve.
 The same rule applies to the patched single-thread scalar and SIMD
@@ -254,11 +254,11 @@ the [scalar patch](https://github.com/CrispStrobe/JoltPhysics/commit/278fed6fc0e
 and the [SIMD patch](https://github.com/CrispStrobe/JoltPhysics/commit/a5e1440a07b80bcaff216ea3a88cfc64d87c5cf9).
 
 ```sh
-node scripts/probe-ccd-rebound.mjs
+node scripts/probe-ccd-rebound.mjs --check
 node scripts/probe-ccd-rebound.mjs --engine /path/to/jolt-physics.wasm-compat.js --check
 ```
 
-The first command measures the installed engine. The second checks an
+The first command checks the installed engine. The second checks an
 explicit engine module. The report includes first- and second-step
 velocities for 16 wall impacts at 200 and 400 Hz, plus eight drop trials
 with one floor or two equal-height supports and two contact slops.
@@ -266,8 +266,9 @@ The wall fixture uses the CAD adapter's 0.1 mm candidate filter to
 isolate the native query. The two-support drop checks rebound speed,
 height and spin.
 
-The installable candidate is version `1.1.0-bw.11-ccd.1`. Its two
-production WASM modules retain all 5,702 runtime export names and
-the inherited package declarations. Each candidate passes all 16 wall
-checks and reproduces all eight drop measurements from bw.11 exactly.
-CrispCAD currently pins bw.11.
+The [bw.12 release](https://github.com/CrispStrobe/JoltPhysics.js/releases/tag/bw.12-qualified-20261230)
+uses the tested single-thread scalar and SIMD modules from the candidate
+`1.1.0-bw.11-ccd.1`. Each retains all 5,702 runtime export names, passes
+all 16 wall checks and reproduces all eight drop measurements from
+bw.11 exactly. The debug, multithread, external WASM and asm.js modules
+are inherited from bw.11.
