@@ -11,6 +11,23 @@ Newest first.
 
 ## 2026-12-30
 
+### Release and adopt Jolt bw.12
+
+The [bw.12 release](https://github.com/CrispStrobe/JoltPhysics.js/releases/tag/bw.12-qualified-20261230)
+ships the qualified CCD fix in the scalar and SIMD single-thread
+compatibility modules. The packed archive passed nine export
+initialization checks, the 16 wall impacts and eight support drops,
+gear, rotor, motor-block and exact rope trajectory checks on both
+compatibility modules. The other runtime payloads come from bw.11.
+
+CrispCAD pins the public release URL and SHA-512. A clean install
+produced a 957-file BrickWright SDK at `72009435`. Its worker passed
+Quasar, Titan and Cyclone in the shared Chromium with both bundled
+engine payloads verified against the release. All six full robot cycles,
+99 focused tests, 24 speculative-contact cases and eight fast-impact
+comparisons passed. Model Library reports from bw.9 through bw.11
+still load and new reports record bw.12.
+
 ### Qualify a native CCD rebound fix
 
 A parallel wall 1 mm away delayed restitution by one solver step in
