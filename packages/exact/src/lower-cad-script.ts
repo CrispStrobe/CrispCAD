@@ -129,6 +129,16 @@ function textProfile(k: ExactKernel, p: Extract<CodeProfile, { kind: 'text' }>):
   });
   return letters.length ? k.profile.union(letters[0], ...letters.slice(1)) : null;
 }
+/** Re-orient a reflected 2D profile (det < 0) back to +Z normal so extrude/sweep/revolve match Manifold. */
+function orientProfileUp(k: ExactKernel, c: ExactProfile): ExactProfile {
+  const b = k.profile.bounds(c);
+  const dx = b.max[0] - b.min[0], dy = b.max[1] - b.min[1], pad = Math.max(1, dx, dy);
+  const frame = k.profile.translate(
+    k.profile.rectangle(dx + 2 * pad, dy + 2 * pad, true),
+    [(b.min[0] + b.max[0]) / 2, (b.min[1] + b.max[1]) / 2],
+  );
+  return k.profile.intersect(frame, c);
+}
 function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
   switch (p.kind) {
     case 'empty': return null;
@@ -137,7 +147,12 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
     case 'rectangle': return k.profile.rectangle(p.size[0], p.size[1], p.center);
     case 'move': { const c = lowerProfile(k, p.profile); return c && k.profile.translate(c, p.vector); }
     case 'rotate': { const c = lowerProfile(k, p.profile); return c && k.profile.rotate(c, p.angle); }
-    case 'scale': { const c = lowerProfile(k, p.profile); return c && k.profile.scale(c, p.vector); }
+    case 'scale': {
+      const c = lowerProfile(k, p.profile);
+      if (!c) return null;
+      const out = k.profile.scale(c, p.vector);
+      return p.vector[0] * p.vector[1] < 0 ? orientProfileUp(k, out) : out;
+    }
     case 'affine': {
       const c = lowerProfile(k, p.profile);
       if (!c) return null;
@@ -145,7 +160,8 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
       if (!(n0 > 1e-12 && n1 > 1e-12)) invalid('2D affine matrix is singular.');
       if (Math.abs(m0 * m1 + m3 * m4) > 1e-9 * n0 * n1) unsupported('2D affine transforms with shear have no exact lowering here.');
       const det = m0 * m4 - m1 * m3;
-      return k.profile.translate(k.profile.rotate(k.profile.scale(c, [n0, det < 0 ? -n1 : n1]), Math.atan2(m3, m0) * 180 / Math.PI), [m2, m5]);
+      const out = k.profile.translate(k.profile.rotate(k.profile.scale(c, [n0, det < 0 ? -n1 : n1]), Math.atan2(m3, m0) * 180 / Math.PI), [m2, m5]);
+      return det < 0 ? orientProfileUp(k, out) : out;
     }
     case 'resize': {
       const c = lowerProfile(k, p.profile);

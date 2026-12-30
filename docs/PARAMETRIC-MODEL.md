@@ -836,6 +836,16 @@ below. `slot2d` and `roundedRectangle2d` emit exact circular-arc contour metadat
 (`ProfileArcs`) so exact B-rep extrusions, STEP exports, and exact 2D technical
 drawings keep true cylindrical faces and circular arcs.
 
+**Version 122 adds CAD Script pattern and symmetry combinators (`polarRepeat`, `polarRepeat2d`, `repeat2d`, `mirror2d`).**
+A `code` node whose script calls `polarRepeat(count, [ax, ay, az], shape[, sweep])`,
+`polarRepeat2d(count, profile[, sweep])`, `repeat2d(count, dx, dy, profile)`, or
+`mirror2d(nx, ny, profile)` requires document version 122
+(`CAD_SCRIPT_PATTERNS_DOCUMENT_VERSION`) and is refused at version 121 or below.
+Circular patterns space `count` copies (`1..64`) evenly at `360 / count` for a
+full turn or inclusively at `sweep / (count - 1)` for a partial sweep, matching
+feature-level circular patterns; `mirror2d` lowers to an orthogonal reflection
+preserving exact B-rep arcs and `+Z` profile orientation.
+
 ## Graph and errors
 
 `designGraph(doc)` derives a deterministic topological order from canonical

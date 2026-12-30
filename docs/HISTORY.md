@@ -31,6 +31,30 @@ wall is within the world-wide search window.
 
 ## 2026-12-29
 
+### CAD Script pattern & symmetry combinators (`polarRepeat`, `polarRepeat2d`, `repeat2d`, `mirror2d`) & exact reflected-profile orientation fix (v122, P54)
+
+- **Native 3D & 2D pattern/symmetry combinators (`packages/core/src/code.ts`, `code-profiles.ts`, `code-functions.ts`, `code-numbers.ts`):**
+  Added `polarRepeat(count, [ax, ay, az], shape[, sweep])`, `polarRepeat2d(count, profile[, sweep])`,
+  `repeat2d(count, dx, dy, profile)`, and `mirror2d(nx, ny, profile)`, matching feature-level
+  circular sweep spacing (`360 / count` for full turns, `sweep / (count - 1)` for partial sweeps)
+  and exposing `Count`, `Sweep angle`, `Spacing X`, and `Spacing Y` direct-edit slots.
+- **Exact B-rep reflected 2D profile orientation fix (`packages/exact/src/lower-cad-script.ts`):**
+  Fixed a pre-existing bug where negative-determinant 2D `scale` / `affine` transforms
+  (including `scale2d(-1, 1, …)` and `mirror2d`) inverted the planar face normal to `-Z`,
+  causing `extrudeProfile` to extrude downward (`z = -h..0`) and fail cross-check against
+  Manifold; added `orientProfileUp` to re-orient reflected 2D profiles back to `+Z` while
+  preserving exact analytical arcs and cylindrical faces.
+- **Document version 122 gating (`CAD_SCRIPT_PATTERNS_DOCUMENT_VERSION`):** Added v122 upgrade
+  in `code-revision.ts`, refusal at v121 or below in `document.ts`, German translations
+  (`npm run check:i18n`: 8,862 messages, 9,996 references), a v122 round-trip case in
+  `scripts/verify-brickwright.mjs`, and full Manifold + Exact B-rep + export + v121 refusal
+  coverage in `tests/code-patterns-2d-3d.test.ts`.
+
+Verified locally: `npm run build`, `npm run check:i18n`, `node --check scripts/verify-brickwright.mjs`,
+and 21/21 Vitest across `tests/code-patterns-2d-3d.test.ts`, `tests/code-functions.test.ts`,
+`tests/code-2d-shapes.test.ts`, and `tests/code-2d-handles-and-mcp.test.ts` (plus 12/12 on
+incoming `tests/atlas-forklift.test.ts`).
+
 ### Six robot cycle checks and Atlas front support
 
 `review-robots.mjs --cycles` runs the six [motion

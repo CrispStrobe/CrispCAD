@@ -8,7 +8,7 @@ import type {ProfileArcs} from './code-path.js';
 import {SpurGearProfileError} from './gears/spurGear.js';
 import {SPUR_GEAR_MAX_TEETH,internalSpurGearPolygon,spurGearPolygon} from './gears/profile.js';
 export type CodeProfile={kind:'resize';size:[number,number];auto:[boolean,boolean];profile:CodeProfile}|{kind:'affine';matrix:number[];profile:CodeProfile}|{kind:'offset';distance:number;round:boolean;segments:number;profile:CodeProfile}|{kind:'text';text:string;size:number;font:'sans'|'serif'|'mono';halign:'left'|'center'|'right';valign:'baseline'|'top'|'center'|'bottom';spacing:number;curveSteps:number}|{kind:'empty'}|{kind:'polygon';contours:[number,number][][];/** Present on `path2d`: the outline with its arcs, which the one contour draws. */arcs?:ProfileArcs}|{kind:'circle';radius:number;segments:number}|{kind:'rectangle';size:[number,number];center:boolean}|{kind:'union'|'subtract'|'intersect'|'hull'|'minkowski';profiles:CodeProfile[]}|{kind:'move'|'scale';vector:[number,number];profile:CodeProfile}|{kind:'rotate';angle:number;profile:CodeProfile};
-export const PROFILE_FUNCTIONS:ReadonlySet<string>=new Set(['text2d','assert2d','choose2d','forRange2d','forValues2d','affine2d','resize2d','offset2d','polygonGenerated2d','polygon2d','path2d','spurGear2d','internalSpurGear2d','circle2d','rectangle2d','teardrop2d','slot2d','roundedRectangle2d','regularPolygon2d','union2d','subtract2d','intersect2d','hull2d','minkowski2d','move2d','scale2d','rotate2d']);
+export const PROFILE_FUNCTIONS:ReadonlySet<string>=new Set(['text2d','assert2d','choose2d','forRange2d','forValues2d','affine2d','resize2d','offset2d','polygonGenerated2d','polygon2d','path2d','spurGear2d','internalSpurGear2d','circle2d','rectangle2d','teardrop2d','slot2d','roundedRectangle2d','regularPolygon2d','union2d','subtract2d','intersect2d','hull2d','minkowski2d','move2d','scale2d','rotate2d','mirror2d','repeat2d','polarRepeat2d']);
 interface Scalar{text:string;at:number}
 export interface ProfileAst{name:string;ref?:string;at:number;scalars:Scalar[];texts?:string[];textParts?:(string|Scalar)[];scadFormat?:boolean;message?:CodeTextAst;variable?:string;points?:Scalar[][];/** `path2d`: whether each entry of `points` is an arc (its via point, then its end). */arcs?:boolean[];paths?:Scalar[][];sequence?:PointSequenceAst;profiles:ProfileAst[]}
 type PointSequenceAst={name:string;at:number;variable?:string;scalars:Scalar[];parts:PointSequenceAst[]};
@@ -50,7 +50,9 @@ export function parseCodeProfile(p:Parser,depth=0):ProfileAst{
  else if(a.name==='spurGear2d'||a.name==='internalSpurGear2d'||a.name==='roundedRectangle2d'){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>4)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['circle2d','rectangle2d','teardrop2d','slot2d','regularPolygon2d'].includes(a.name)){while(p.peek()!==')'){a.scalars.push(p.scalar([',',')']));if(a.scalars.length>3)p.fail(t('Unexpected profile arguments'),a.at);if(p.peek()!==',')break;p.expect(',');}}
  else if(['union2d','subtract2d','intersect2d','hull2d','minkowski2d'].includes(a.name)){while(p.peek()!==')'){a.profiles.push(parseCodeProfile(p,depth+1));if(a.profiles.length>64)p.limited(t('At most 64 profile operands'),a.at);if(p.peek()!==',')break;p.expect(',');}}
- else if(['move2d','scale2d','rotate2d'].includes(a.name)){const count=a.name==='rotate2d'?1:2;for(let i=0;i<count;i++){a.scalars.push(p.scalar([',']));p.expect(',');}a.profiles.push(parseCodeProfile(p,depth+1));}
+ else if(['move2d','scale2d','rotate2d','mirror2d'].includes(a.name)){const count=a.name==='rotate2d'?1:2;for(let i=0;i<count;i++){a.scalars.push(p.scalar([',']));p.expect(',');}a.profiles.push(parseCodeProfile(p,depth+1));}
+ else if(a.name==='repeat2d'){for(let i=0;i<3;i++){a.scalars.push(p.scalar([',']));p.expect(',');}a.profiles.push(parseCodeProfile(p,depth+1));}
+ else if(a.name==='polarRepeat2d'){a.scalars.push(p.scalar([',']));p.expect(',');a.profiles.push(parseCodeProfile(p,depth+1));if(p.peek()===','){p.expect(',');a.scalars.push(p.scalar([')']));}}
  else p.fail(t`Unknown profile function “${a.name}”`,a.at);
  p.expect(')');return a;
 }
@@ -145,6 +147,25 @@ export function resolveCodeProfile(a:ProfileAst,number:(s:Scalar,unit:'mm'|'deg'
  if(a.name==='resize2d')return {kind:'resize',size:[n(0,'mm',0),n(1,'mm',0)],auto:[n(2,'scalar',0,1,true,true)!==0,n(3,'scalar',0,1,true,true)!==0],profile:profiles[0]};
  if(a.name==='offset2d')return {kind:'offset',distance:n(0,'mm',-100000),round:n(1,'scalar',0,1,true,true)!==0,segments:n(2,'scalar',3,4096,true),profile:profiles[0]};
  if(a.name==='rotate2d')return {kind:'rotate',angle:n(0,'deg',-360000,360000),profile:profiles[0]};
+ if(a.name==='mirror2d'){
+  const nx=n(0,'scalar',-100000,100000),ny=n(1,'scalar',-100000,100000),len=Math.hypot(nx,ny);
+  if(len<1e-12)fail(t('Transform axis must be nonzero'),a.at);
+  if(profiles[0].kind==='empty')return {kind:'empty'};
+  const ux=nx/len,uy=ny/len;
+  return {kind:'affine',matrix:[1-2*ux*ux,-2*ux*uy,0,-2*ux*uy,1-2*uy*uy,0],profile:profiles[0]};
+ }
+ if(a.name==='repeat2d'){
+  const count=n(0,'scalar',1,64,true),dx=n(1,'mm',-100000,100000),dy=n(2,'mm',-100000,100000);
+  if(profiles[0].kind==='empty'||count===1)return profiles[0];
+  return {kind:'union',profiles:Array.from({length:count},(_,i)=>i===0?profiles[0]:{kind:'move',vector:[dx*i,dy*i],profile:profiles[0]})};
+ }
+ if(a.name==='polarRepeat2d'){
+  arity(1,2);const count=n(0,'scalar',1,64,true),sweep=a.scalars[1]?n(1,'deg',-360,360):360;
+  if(count>1&&Math.abs(sweep)<1e-9)fail(t('Polar repeat sweep must be nonzero'),a.at);
+  if(profiles[0].kind==='empty'||count===1)return profiles[0];
+  const step=sweep/(Math.abs(sweep)===360?count:count-1);
+  return {kind:'union',profiles:Array.from({length:count},(_,i)=>i===0?profiles[0]:{kind:'rotate',angle:i*step,profile:profiles[0]})};
+ }
  const result:CodeProfile={kind:a.name==='move2d'?'move':'scale',vector:[n(0,a.name==='move2d'?'mm':'scalar',-100000),n(1,a.name==='move2d'?'mm':'scalar',-100000)],profile:profiles[0]};return result.kind==='scale'&&result.vector.includes(0)?{kind:'empty'}:result;
 }
 export function profileSize(p:CodeProfile):{nodes:number;vertices:number}{if(p.kind==='empty')return {nodes:1,vertices:0};if(p.kind==='text')return {nodes:1,vertices:textVertexBudget(p.font,p.text,p.curveSteps)};if(p.kind==='circle')return {nodes:1,vertices:p.segments};if(p.kind==='rectangle')return {nodes:1,vertices:4};if(p.kind==='polygon')return {nodes:1,vertices:p.contours.reduce((n,c)=>n+c.length,0)};if('profile'in p){const size=profileSize(p.profile);return {...size,nodes:size.nodes+1,vertices:p.kind==='offset'?size.vertices*(p.round?Math.max(1,p.segments/4):1):size.vertices};}return p.profiles.reduce((sum,p)=>{const n=profileSize(p);return {nodes:sum.nodes+n.nodes,vertices:sum.vertices+n.vertices};},{nodes:1,vertices:0});}

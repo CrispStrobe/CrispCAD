@@ -217,6 +217,15 @@ edges, e.g. hex nut pockets) or across corners when `acrossCorners` is `1`.
 Both `slot2d` and `roundedRectangle2d` attach exact arc metadata (`ProfileArcs`),
 so exact B-rep builds, STEP exports, and exact 2D technical drawings preserve
 true cylindrical faces and circular arcs rather than polygon facets.
+Starting in document version 122, four pattern and symmetry combinators are also
+built in: `polarRepeat(count, [ax, ay, az], shape[, sweep])` repeats a 3D shape
+around an axis through the origin (`1..64` copies; default `sweep = 360` deg with
+equal spacing `360 / count`, or endpoint-inclusive spacing `sweep / (count - 1)`
+for partial sweeps), `polarRepeat2d(count, profile[, sweep])` repeats a 2D profile
+around `(0, 0)` with the same sweep rule, `repeat2d(count, dx, dy, profile)`
+repeats a 2D profile linearly (`1..64` copies), and `mirror2d(nx, ny, profile)`
+reflects a 2D profile across the line through the origin perpendicular to
+`[nx, ny]` while preserving exact arc geometry and `+Z` extrusion orientation.
 See [converter coverage](CODE-CONVERTERS.md#profile-engine-and-measured-coverage--2026-11-14)
 for tessellation differences, resource limits and export gaps.
 

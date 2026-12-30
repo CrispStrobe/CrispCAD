@@ -93,6 +93,7 @@ const SHAPE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean
  extrudeProfile:[['Height','mm','height'],['Twist','deg','twist'],['Steps','scalar','steps',true],['Top scale X','scalar','scale',true],['Top scale Y','scalar','scale',true]],
  revolve:[['Angle','deg','angle'],['Segments','scalar','segments',true]],
  repeat:[['Count','scalar','count',true]],
+ polarRepeat:[['Count','scalar','count',true],['Sweep angle','deg','angle']],
  axisRotate:[['Angle','deg','angle']],
 };
 const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boolean?][]>={
@@ -105,6 +106,8 @@ const PROFILE_SLOTS:Record<string,readonly [string,ScriptNumberUnit,string,boole
  move2d:[['Outline position X','mm','profile-move-x'],['Outline position Y','mm','profile-move-y']],
  rotate2d:[['Outline turn','deg','profile-turn']],
  scale2d:[['Outline scale X','scalar','profile-scale',true],['Outline scale Y','scalar','profile-scale',true]],
+ repeat2d:[['Count','scalar','count',true],['Spacing X','mm','profile-move-x'],['Spacing Y','mm','profile-move-y']],
+ polarRepeat2d:[['Count','scalar','count',true],['Sweep angle','deg','profile-turn']],
  offset2d:[['Offset','mm','profile-offset'],['Rounded','scalar','profile',true],['Segments','scalar','segments',true]],
  text2d:[['Text size','mm','profile-text-size']],
  spurGear2d:[['Module','mm','profile-module'],['Teeth','scalar','profile',true],['Pressure angle','deg','profile'],['Backlash','mm','profile']],
@@ -149,7 +152,7 @@ function callArguments(call:CodeCallAst,map?:CodeSourceMap):Argument[]{
 }
 const LABELS:Record<string,()=>string>={
  'Width':()=>t('Width'),'Depth':()=>t('Depth'),'Height':()=>t('Height'),'Radius':()=>t('Radius'),'Segments':()=>t('Segments'),'Bottom radius':()=>t('Bottom radius'),
- 'Top radius':()=>t('Top radius'),'Twist':()=>t('Twist'),'Steps':()=>t('Steps'),'Top scale X':()=>t('Top scale X'),'Top scale Y':()=>t('Top scale Y'),'Angle':()=>t('Angle'),'Count':()=>t('Count'),
+ 'Top radius':()=>t('Top radius'),'Twist':()=>t('Twist'),'Steps':()=>t('Steps'),'Top scale X':()=>t('Top scale X'),'Top scale Y':()=>t('Top scale Y'),'Angle':()=>t('Angle'),'Sweep angle':()=>t('Sweep angle'),'Count':()=>t('Count'),
  'Circle radius':()=>t('Circle radius'),'Rectangle width':()=>t('Rectangle width'),'Rectangle height':()=>t('Rectangle height'),'Teardrop radius':()=>t('Teardrop radius'),'Overhang angle':()=>t('Overhang angle'),'Slot length':()=>t('Slot length'),'Slot width':()=>t('Slot width'),'Corner radius':()=>t('Corner radius'),'Sides':()=>t('Sides'),'Across flats':()=>t('Across flats'),'Across corners':()=>t('Across corners'),'Outline position X':()=>t('Outline position X'),
  'Outline position Y':()=>t('Outline position Y'),'Outline turn':()=>t('Outline turn'),'Outline scale X':()=>t('Outline scale X'),'Outline scale Y':()=>t('Outline scale Y'),'Offset':()=>t('Offset'),
  'Rounded':()=>t('Rounded'),'Text size':()=>t('Text size'),'Module':()=>t('Module'),'Teeth':()=>t('Teeth'),'Pressure angle':()=>t('Pressure angle'),'Backlash':()=>t('Backlash'),

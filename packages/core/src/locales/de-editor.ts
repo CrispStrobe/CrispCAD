@@ -2072,4 +2072,7 @@ export const messages: Record<string,string> = {
   "Slot width": "Langlochbreite",
   "Across flats": "Schlüsselweite",
   "Across corners": "Eckenmaß",
+  "Sweep angle": "Umlaufwinkel",
+  "Polar repeat sweep must be nonzero": "Der Umlaufwinkel der Kreisanordnung darf nicht null sein",
+  "CAD Script polarRepeat, polarRepeat2d, repeat2d and mirror2d require document version 122": "CAD Script polarRepeat, polarRepeat2d, repeat2d und mirror2d erfordern Dokumentversion 122",
 };
