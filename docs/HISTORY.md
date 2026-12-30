@@ -11,6 +11,17 @@ Newest first.
 
 ## 2026-12-30
 
+### Correct the v122 flange round-trip check
+
+The flange and four polar-patterned lugs overlap at the rim. The
+round-trip check added both volumes without subtracting the shared
+134.98 mm³. Its analytic union volume is 10,879.51 mm³. The faceted
+CAD result is 10,869.20 mm³. The check now accounts for the shared
+volume and allows 20 mm³ for circle faceting.
+
+All 83 checks passed against the real CrispWright project writer and
+loader, including the v122 polar patterns.
+
 ### Release and adopt Jolt bw.12
 
 The [bw.12 release](https://github.com/CrispStrobe/JoltPhysics.js/releases/tag/bw.12-qualified-20261230)

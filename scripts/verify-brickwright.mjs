@@ -986,15 +986,22 @@ try {
  const expectedShapes2dVol = 8 * (40 * 24 - (4 - Math.PI) * 25 - (6 * 4 + Math.PI * 4) - (Math.sqrt(3) / 2) * 49);
  assert.ok(Math.abs(shapes2dVol - expectedShapes2dVol) < 20, `2D shapes plate volume ${shapes2dVol}, expected ~${expectedShapes2dVol.toFixed(1)}`);
  console.log('PASS: document version 121 (CAD Script slot2d, roundedRectangle2d and regularPolygon2d) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
- // Document version 122: CAD Script pattern & symmetry combinators (polarRepeat, polarRepeat2d, repeat2d, mirror2d).
+ // Document version 122: 2D and 3D polar patterns in CAD Script.
  const patternsSession = createCadSession(createDocument());
  patternsSession.addCode({ version: CAD_SCRIPT_REVISION, language: 'brickwright-cad-script', parameters: {}, source: 'let flange = subtract2d(circle2d(24, 64), polarRepeat2d(6, move2d(16, 0, circle2d(2.5, 32))));\nlet lugs = polarRepeat(4, [0, 0, 1], move([26, 0, 3], box(6, 6, 6)));\nreturn union(extrudeProfile(6, flange), lugs);' }, 'Bolt flange');
  assert.equal(CAD_SCRIPT_PATTERNS_DOCUMENT_VERSION, 122);
  const v122 = await roundTrip(patternsSession, 122);
  const patternsVol = manifold.evaluate(v122).bodies[0].volume;
- const expectedPatternsVol = 6 * (Math.PI * 24 * 24 - 6 * Math.PI * 6.25) + 4 * 216;
- assert.ok(Math.abs(patternsVol - expectedPatternsVol) < 120, `patterns flange volume ${patternsVol}, expected ~${expectedPatternsVol.toFixed(1)}`);
- console.log('PASS: document version 122 (CAD Script polarRepeat, polarRepeat2d, repeat2d and mirror2d) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
+ const flangeRadius = 24;
+ const halfLug = 3;
+ const innerLugEdge = 26 - halfLug;
+ // Each lug overlaps the rim. Integrate the circular strip inside the lug
+ // and subtract it once from the summed areas before extruding.
+ const rimOverlap = halfLug * Math.sqrt(flangeRadius ** 2 - halfLug ** 2)
+  + flangeRadius ** 2 * Math.asin(halfLug / flangeRadius) - 2 * halfLug * innerLugEdge;
+ const expectedPatternsVol = 6 * (Math.PI * (flangeRadius ** 2 - 6 * 2.5 ** 2) + 4 * (36 - rimOverlap));
+ assert.ok(Math.abs(patternsVol - expectedPatternsVol) < 20, `patterns flange volume ${patternsVol}, expected ~${expectedPatternsVol.toFixed(1)}`);
+ console.log('PASS: document version 122 (CAD Script polarRepeat and polarRepeat2d) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
  console.log('PASS: document version 103 (finishes and colours of faces) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
  console.log('PASS: document version 101 (tools that stay after a cut) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
  console.log('PASS: document version 100 (curves where bodies meet, directions at points) survives the real Brickwright SB3 writer and loader unchanged and parses with this SDK.');
