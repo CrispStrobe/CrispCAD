@@ -48,9 +48,8 @@ agent is free; independent ones may run side by side. Effort: S = days, M = 1–
 | 1 | P51 the current `main` to TestFlight and CrispWright | S |
 | 2 | P47 Bambu Lab printers: try it on the A1 | needs the owner's printer |
 | 3 | P37 printed joints | waiting for test prints |
-| 4 | P2 BrickWright `main` gates | other sessions own most of it |
-| 5 | P20b, P28b, P29b, P38b | need a person or a printer |
-| 6 | P41 small follow-ups | P23 USD BRep upstream items only |
+| 4 | P20b, P28b, P29b, P38b | need a person or a printer |
+| 5 | P41 small follow-ups | P23 USD BRep upstream items only |
 | later | P6, P9, P10 | |
 | owner | P11 owner decisions and device work | |
 
@@ -74,11 +73,6 @@ starting it; nothing is sent to the printer without the owner's clear yes, and t
 measured on the owner's printer. Details and the other open points: [PRINTING.md](PRINTING.md#joints-p37-built-waiting-for-test-prints).
 
 ### Follow-ups of finished tasks
-
-**P2. BrickWright `main` passes its browser gates.** Check whether run 49448611039's failure in
-`verify-code-board-example-profiles.mjs` is a regression from #2796 and fix it there. **Done when** `main` passes its browser
-gates. Since 2026-12-23 nearly every `main` run was cancelled a minute or two after the next merge, although the workflow says active main runs should finish (cause unknown), so the live sites may lag behind:
-check whether run 51983368768 (`6251542c3e`, has the soft-shadow fix) completed and what Vercel and Pages serve. Known flaky gates: [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md#handoff-state-and-next-tasks-2026-12-08-state-updated-2026-12-09).
 
 **P20b. First steps with a real first-time user (S, needs a person).** **Done when** someone new to CAD finishes guide 1 without
 help, and what they stumbled on is fixed or listed.

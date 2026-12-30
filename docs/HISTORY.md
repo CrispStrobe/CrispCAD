@@ -11,6 +11,22 @@ Newest first.
 
 ## 2026-12-30
 
+### P2. Verify the CrispWright browser gates
+
+[Run 49448611039](https://github.com/CrispStrobe/crispwright/actions/runs/49448611039) timed out
+waiting for the RISC-V `Average decimal readings` example. The log shows the exact wait that
+failed and leaves attribution to #2796 unconfirmed. CrispWright `acb11928a` waits for the compiler
+selector to enable and reach the server route. `3325a675b` also waits for the applied board,
+rendered profile and loaded examples catalog. The exact browser verifier passed in the production
+job in [run 52771647393](https://github.com/CrispStrobe/crispwright/actions/runs/52771647393).
+
+The soft-shadow build `6251542c3e` passed and deployed to Pages in
+[run 51983368768](https://github.com/CrispStrobe/crispwright/actions/runs/51983368768). The later
+`5643134172` passed all 41 browser shards and deployed to Pages in
+[run 52771647270](https://github.com/CrispStrobe/crispwright/actions/runs/52771647270). At the time
+of this check, Pages had published `5643134172` and Vercel had deployed `ed4f1b4203` in
+[run 52800255321](https://github.com/CrispStrobe/crispwright/actions/runs/52800255321).
+
 ### Correct the CrispWright release handoff
 
 Verified that `main` requires `full CI requested` and that the workflow uses it to report the

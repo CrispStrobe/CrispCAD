@@ -2293,9 +2293,9 @@ passing, and a dated note in `docs/CAD-EDITOR-INTEGRATION.md` says so.
   (fc311ac); also the tool base, the guard P23a and a full test pass.
 - "Connect to an agent…" stays in BrickWright's File menu (owner, 2026-12-14).
 - BrickWright `main`'s own browser gates (state 2026-12-15): light2, lightartwork, robotbench2 and
-  robotlab were red after #2759 (run 49360772353) and repaired in #2790 to #2795 and #2796. Run
-  49448611039 failed at `verify-code-board-example-profiles.mjs` after #2796 (examples of the newly
-  chosen board do not appear), probably a regression from it. Seen as chance, not a fault: two waits
+  robotlab were red after #2759 (run 49360772353) and repaired in #2790 to #2795 and #2796.
+  See [P2 in HISTORY.md](HISTORY.md#p2-verify-the-crispwright-browser-gates) for the later
+  board-examples check and production runs. Seen as chance, not a fault: two waits
   in `sim-lab-measurement-experiments-gate.mjs`; `heavy` on #2786 (passes three of three against the
   same build, and on `main`); robotaddon24 on #2789 (failed once, passed once on the same commit).
 
