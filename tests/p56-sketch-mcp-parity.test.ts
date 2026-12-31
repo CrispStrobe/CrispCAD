@@ -168,5 +168,32 @@ describe('P56: rounded-rectangle & across-flats/across-corners parity across fac
     expect(hexBody.volume).toBeCloseTo(5 * (Math.sqrt(3) / 2) * 49, 2);
     // Flat top/bottom at y = +/-3.5 mm
     expect(hexBody.bounds.max[1] - hexBody.bounds.min[1]).toBeCloseTo(7, 4);
+
+    // Draw a centered slot symmetric about (0, 0) with one end at (8, 0) and width 6 mm (r = 3)
+    const sk3 = await host.call('cad_draw_sketch', {
+      action: 'new',
+      name: 'CenteredSlot',
+      plane: 'XY',
+      steps: ['center-slot 0,0 8,0 6'],
+      expectedRevision: (await host.call('cad_get_model', {})).revision,
+    });
+    expect(sk3.results[0].output).toMatch(/7 curves, 1 closed areas, 0 open ends/);
+    const show3 = await host.call('cad_draw_sketch', {
+      action: 'show',
+      sketch: 'CenteredSlot',
+      expectedRevision: sk3.revision,
+    });
+    expect(show3.results[0].output).toMatch(/midpoint/i);
+    await host.call('cad_run_commands', {
+      commands: 'extrude "CenteredSlot" 5',
+      expectedRevision: sk3.revision,
+    });
+    const m3 = await host.call('cad_measure_exact', {});
+    const slotBody = m3.bodies.find((b: { name: string }) => b.name.includes('CenteredSlot')) ?? m3.bodies[2];
+    expect(slotBody.volume).toBeCloseTo(5 * (16 * 6 + Math.PI * 9), 2);
+    expect(slotBody.bounds.min[0]).toBeCloseTo(-11, 4);
+    expect(slotBody.bounds.max[0]).toBeCloseTo(11, 4);
+    expect(slotBody.bounds.min[1]).toBeCloseTo(-3, 4);
+    expect(slotBody.bounds.max[1]).toBeCloseTo(3, 4);
   });
 });

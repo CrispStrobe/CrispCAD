@@ -123,6 +123,7 @@ const paths: Record<string, string> = {
   'Across flats':'M5 5h14 M5 19h14 M12 5v14 M9 8l3-3 3 3 M9 16l3 3 3-3',
   'Draw star':'M12 3l2.700 5.800 6.300.7-4.700 4.200 1.300 6.300L12 16.800 6.400 20l1.300-6.300L3 9.500l6.300-.7Z',
   'Draw slot':'M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7Z',
+  'Draw slot from middle':'M8 7h8a5 5 0 0 1 0 10H8A5 5 0 0 1 8 7Z M12 9.5v5 M9.5 12h5',
   'Draw text':'M4 19 11 4h2l7 15 M7 13h10',
   'Take apart':'M3 8h7V3 M21 16h-7v5 M3 16h7v5 M21 8h-7V3',
   'Trim lines':'M3 12h6 M15 12h6 M9 4v16 M15 4v16 M11 12h.01 M13 12h.01',

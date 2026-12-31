@@ -43,12 +43,12 @@ export interface DrawHost {
  record?:<T>(invocation:string,commit:()=>T)=>T;
 }
 export interface DrawOutput {output:string;edited:boolean;invocation:string;id?:string}
-const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: point|move-point|line|arc|circle|rect|middle-rect|rounded-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
+const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: point|move-point|line|arc|circle|rect|middle-rect|rounded-rect|polygon|star|slot|center-slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
  point:'point X,Y …','move-point':'move-point <point> X,Y',
  line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y','rounded-rect':'rounded-rect X,Y X,Y <radius>',polygon:'polygon X,Y X,Y <sides> [across-flats]',star:'star X,Y X,Y <tips>',
- slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
+ slot:'slot X,Y X,Y <width>','center-slot':'center-slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
  rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y … [of "body"]',
  rule:'rule horizontal|vertical|parallel|perpendicular|equal|collinear|tangent|concentric|on|midpoint|symmetric|fix <points and lines>',size:'size <value> <points and lines> [x|y]',
  set:'set <size> <value> | set <pattern or text> [count <n>] [across <mm>] [rows <n>] [up <mm>] [angle <deg>] [height <mm>] [text "words"] [font <font>] [along <line>|none] [flip]',
@@ -226,6 +226,7 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
    }
    case 'star':exactly(3);draft.star(place(words[0]),place(words[1]),number(words[2],'scalar'));return;
    case 'slot':exactly(3);draft.slot(place(words[0]),place(words[1]),number(words[2])/2);return;
+   case 'center-slot':exactly(3);draft.centredSlot(place(words[0]),place(words[1]),number(words[2])/2);return;
    case 'ellipse':exactly(3);draft.ellipse(place(words[0]),place(words[1]),number(words[2]));return;
    case 'curve':{const close=flag('close');if(words.length<(close?3:2))throw wrong();draft.curveThrough(words.map(w=>draft.point(place(w))),value,close);return;}
    case 'text':{const size=option('height'),angle=option('angle'),face=font(option('font')),to=option('along'),flip=flag('flip');if(flip&&!to)throw wrong();exactly(2);const text=words[1].value,at=place(words[0]),way=to&&lineOf(to,at);

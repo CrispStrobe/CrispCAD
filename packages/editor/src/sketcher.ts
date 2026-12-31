@@ -49,7 +49,7 @@ export interface SketcherOptions {
  /** Reads a DXF or SVG as a sketch. */
  read?(file:File):Promise<SketchProfile>;
 }
-export type SketcherTool='select'|'point'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'rounded-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
+export type SketcherTool='select'|'point'|'line'|'arc'|'curve'|'rectangle'|'middle-rectangle'|'rounded-rectangle'|'circle'|'ellipse'|'polygon'|'star'|'slot'|'center-slot'|'text'|'fillet'|'chamfer'|'trim'|'offset'|'mirror'|'pattern'|'transform'|'size'|'use';
 type P=readonly [number,number];
 interface Field {key:string;sign:string;label:string;unit:'mm'|'°'|''|'text';min?:number}
 interface Made {next?:string;after?:string;closed?:boolean;/** The maker that was made. */made?:string;values:Record<string,number>}
@@ -137,7 +137,7 @@ export function mountSketcher(options:SketcherOptions){
  const variants:[string,[SketcherTool,string,string][]][]=[
   ['select',[['select','Select',t('Select and drag')]]],['point',[['point','Draw point',t('Draw point')]]],['line',[['line','Draw line',t('Line (L); A: arc')]]],['arc',[['arc','Draw arc',t('Arc (A)')]]],['curve',[['curve','Draw curve',t('Curve through points')]]],
   ['rectangle',[['rectangle','Draw rectangle',t('Rectangle (R)')],['middle-rectangle','Draw rectangle from middle',t('Rectangle from its middle')],['rounded-rectangle','Draw rounded rectangle',t('Rounded rectangle')]]],
-  ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')]]],['text',[['text','Draw text',t('Text')]]],
+  ['circle',[['circle','Draw circle',t('Circle (C)')],['ellipse','Draw ellipse',t('Ellipse')]]],['polygon',[['polygon','Draw polygon',t('Polygon')],['star','Draw star',t('Star')]]],['slot',[['slot','Draw slot',t('Slot')],['center-slot','Draw slot from middle',t('Slot from its middle')]]],['text',[['text','Draw text',t('Text')]]],
   ['fillet',[['fillet','Round edges',t('Round corners')],['chamfer','Bevel edges',t('Bevel corners')]]],['trim',[['trim','Trim lines',t('Trim (T)')]]],['offset',[['offset','Offset lines',t('Offset (O)')]]],
   ['mirror',[['mirror','Mirror',t('Mirror')]]],['pattern',[['pattern','Pattern',t('Pattern')]]],['transform',[['transform','Turn and size',t('Turn and size')]]],['size',[['size','Set size',t('Set a size (D)')]]]];
  const groupOf=new Map<SketcherTool,string>();
@@ -215,7 +215,7 @@ export function mountSketcher(options:SketcherOptions){
   transform:()=>curvesSelected().length?[{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360},{key:'f',sign:'×',label:t('Factor'),unit:'',min:.01}]:[],
   size:()=>measured()?[{key:'v',sign:'',label:t('Size'),unit:'mm',min:0}]:[],
  };
- fieldsOf['middle-rectangle']=fieldsOf.rectangle;
+ fieldsOf['middle-rectangle']=fieldsOf.rectangle;fieldsOf['center-slot']=fieldsOf.slot;
  const rowFields=():Field[]=>[{key:'n',sign:'#',label:t('Count'),unit:'',min:1},{key:'x',sign:'↔',label:t('Spacing across'),unit:'mm',min:-1e5},{key:'m',sign:'#',label:t('Rows'),unit:'',min:1},{key:'y',sign:'↕',label:t('Spacing up'),unit:'mm',min:-1e5}],roundFields=():Field[]=>[{key:'n',sign:'#',label:t('Count'),unit:'',min:1},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}];
  const textFields=():Field[]=>[{key:'t',sign:'',label:t('Text'),unit:'text'},{key:'s',sign:'↕',label:t('Letter height'),unit:'mm',min:.1},{key:'a',sign:'∠',label:t('Angle'),unit:'°',min:-360}];
  fieldsOf.text=textFields;
@@ -307,9 +307,10 @@ export function mountSketcher(options:SketcherOptions){
    }else{const before=new Set(d.curves.map(c=>c.id));d.star(a.at,tip,n);const outer=d.curves.find(c=>!before.has(c.id)&&c.kind==='circle')!;if(size)d.rule({kind:'diameter',curve:outer.id,value:size.raw});}
    values.d=tool==='polygon'&&acrossFlats?2*r*cosHalf:2*r;values.n=n;return result();
   }
-  if(tool==='slot'&&a){
-   if(!b){const l=given('l'),u=unit(a.at,place.at),long=l?l.v:dist(a.at,place.at);if(long<.005)return undefined;values.l=long;d.line(d.point(a.at),d.point([a.at[0]+u[0]*long,a.at[1]+u[1]*long]),true);return {values};}
-   const u=unit(a.at,b.at),w=given('w'),wide=w?w.v:2*Math.abs(-(raw[0]-a.at[0])*u[1]+(raw[1]-a.at[1])*u[0]);if(wide<.01)return undefined;placePoint(d,a);placePoint(d,b);const {curves}=d.slot(a.at,b.at,wide/2),other=d.curve(curves[2]);
+  if((tool==='slot'||tool==='center-slot')&&a){
+   const centered=tool==='center-slot';
+   if(!b){const l=given('l'),u=unit(a.at,place.at),long=l?l.v:dist(a.at,place.at)*(centered?2:1);if(long<.005)return undefined;values.l=long;if(centered){const half=long/2;d.line(d.point([a.at[0]-u[0]*half,a.at[1]-u[1]*half]),d.point([a.at[0]+u[0]*half,a.at[1]+u[1]*half]),true);d.point(a.at);}else d.line(d.point(a.at),d.point([a.at[0]+u[0]*long,a.at[1]+u[1]*long]),true);return {values};}
+   const u=unit(a.at,b.at),w=given('w'),wide=w?w.v:2*Math.abs(-(raw[0]-a.at[0])*u[1]+(raw[1]-a.at[1])*u[0]);if(wide<.01)return undefined;placePoint(d,a);placePoint(d,b);const {curves}=centered?d.centredSlot(a.at,b.at,wide/2):d.slot(a.at,b.at,wide/2),other=d.curve(curves[2]);
    if(w&&other.kind==='line')d.rule({kind:'line-distance',point:other.from,curve:curves[0],value:w.raw});values.w=wide;return result();
   }
   if(tool==='offset'&&offsetChain.length){
@@ -335,7 +336,7 @@ export function mountSketcher(options:SketcherOptions){
   return undefined;
  }
  /** How many clicks a tool takes before its last one. */
- const clicks:Partial<Record<SketcherTool,number>>={point:0,line:1,rectangle:1,'middle-rectangle':1,'rounded-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2};
+ const clicks:Partial<Record<SketcherTool,number>>={point:0,line:1,rectangle:1,'middle-rectangle':1,'rounded-rectangle':1,circle:1,ellipse:2,polygon:1,star:1,slot:2,'center-slot':2};
  function reset(){placed=[];after=undefined;chainStart=undefined;typed.clear();offsetChain=[];picked={points:[],curves:[]};along=undefined;editing=undefined;remaking=undefined;}
  function setTool(next:SketcherTool){
   // An arc goes on from the line that was just drawn, and the other way round.
@@ -359,7 +360,7 @@ export function mountSketcher(options:SketcherOptions){
   if(tool==='arc'){if(!placed.length){placed=[place];after=place.point?base.curves.find(c=>!c.construction&&c.kind!=='circle'&&drawnCurvePoints(c).includes(place.point!))?.id:undefined;if(after&&new SketchDraft(base).at(place.point!).length!==1)after=undefined;chainStart=place.point;changed();return;}
    if(!after&&placed.length===1){const l=given('l'),u=unit(placed[0].at,place.at);if(l)place={at:[placed[0].at[0]+u[0]*l.v,placed[0].at[1]+u[1]*l.v],label:'',guides:[]};if(dist(placed[0].at,place.at)<.005)return;placed.push(place);typed.clear();changed();return;}commit(place,raw);return;}
   const need=clicks[tool]??0;if(placed.length<need){
-   const [a]=placed;if(a&&(tool==='slot'||tool==='ellipse')){const l=given(tool==='slot'?'l':'d'),u=unit(a.at,place.at),long=l?tool==='slot'?l.v:l.v/2:0;if(l)place={at:[a.at[0]+u[0]*long,a.at[1]+u[1]*long],label:'',guides:[]};if(dist(a.at,place.at)<.005)return;}
+   const [a]=placed;if(a&&(tool==='slot'||tool==='center-slot'||tool==='ellipse')){const l=given(tool==='ellipse'?'d':'l'),u=unit(a.at,place.at),long=l?tool==='slot'?l.v:l.v/2:0;if(l)place={at:[a.at[0]+u[0]*long,a.at[1]+u[1]*long],label:'',guides:[]};if(dist(a.at,place.at)<.005)return;}
    placed.push(place);for(const f of ['l','d'])typed.delete(f);if(placed.length===1&&(tool==='line'))chainStart=place.point;changed();return;}
   commit(place,raw);
  }
@@ -390,7 +391,7 @@ export function mountSketcher(options:SketcherOptions){
   return {...(point?{point}:{}),...(own?{curve:own.id}:{}),...(edge?{edge}:{}),area:areas().all.areas.findIndex(a=>insideDrawnRegion(p,a))};
  }
  function place(raw:SketchPoint,off:boolean,without?:ReadonlySet<string>):DrawnPlace{
-  const last=placed[placed.length-1],from=last?.point,fresh=!!last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='ellipse'),draft=fresh?new SketchDraft(base):reader();let probe=from;
+  const last=placed[placed.length-1],from=last?.point,fresh=!!last&&!from&&(tool==='line'||tool==='arc'||tool==='slot'||tool==='center-slot'||tool==='ellipse'),draft=fresh?new SketchDraft(base):reader();let probe=from;
   // The first point of a line is not in the sketch yet: put it into the copy, so that ways can start there.
   if(fresh)probe=draft.point(last.at);
   const others=snapsNear(),gLines=options.guideLines?.()??[];

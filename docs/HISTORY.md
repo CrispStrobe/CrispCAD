@@ -11,6 +11,25 @@ Newest first.
 
 ## 2026-12-31
 
+### Centered slot (`Slot from its middle`) UI/CLI/MCP parity and 44 px coarse touch targets (P58)
+
+- **Core & MCP (`packages/core/src/sketch-edit.ts`, `draw-commands.ts`, `command-registry.ts`, `apps/mcp/host.mjs`):**
+  Updated `SketchDraft.slot()` to return `{ curves, centerline }` and added
+  `SketchDraft.centredSlot(m, end, r)`, placing a symmetric slot about `m` with a `midpoint`
+  constraint on its centerline. Exposed `center-slot X,Y X,Y <width>` in `draw-sketch` and
+  `cad_draw_sketch`.
+- **Interactive 2D sketcher & touch targets (`packages/editor/src/icons.ts`, `sketcher.ts`, `style.ts`):**
+  Added `'Draw slot from middle'` icon and the `'center-slot'` (`'Slot from its middle'`) tool
+  inside the `Slot` flyout (3-click flow: midpoint → end center with full center-to-center
+  `Length` live input → `Width` live input with `line-distance` constraint). Bumped coarse-pointer
+  (`.curve-row` buttons and `.sketch-live input`) touch targets from `40px` to `44px`. Updated
+  German translations (`packages/core/src/locales/de-editor.ts`). No document schema bump.
+
+Verified locally: `npm run check:i18n` (8,872 German messages, 10,021 references), `npm run build`,
+42/42 Vitest (`tests/p56-sketch-mcp-parity.test.ts` + `tests/sketch-drawing.test.ts`), and 6/6
+Playwright E2E on both `chromium` and `ipad` (`tests/browser/sketch-shapes-parity.spec.ts`,
+verifying 44 px touch targets, 7-curve/1-area/0-open-ends topology, and exact extruded volume).
+
 ### Exact B-rep 2-sphere capsules, polygonal pyramids/wedges, and mechanical CAD Script examples (P57)
 
 - **Exact 2-sphere & collinear-sphere capsules (`packages/exact/src/lower-cad-script.ts`):**

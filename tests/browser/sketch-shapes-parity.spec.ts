@@ -137,3 +137,70 @@ test('polygon across-flats mode cuts an exact hex nut pocket on a box face', asy
     expect(cut).toBeGreaterThan(5);
   }
 });
+
+test('slot from its middle flyout draws a symmetric 7-curve slot and extrudes to an exact solid', async ({ page }, info) => {
+  test.setTimeout(240_000);
+  await openModel(page, () => {});
+  const m = modelling(page, info);
+  await room(page, m);
+  await m.press(page.getByRole('button', { name: 'Sketch', exact: true }));
+  await expect(tools(page)).toBeVisible();
+
+  // First press selects Slot; second press opens its flyout with Slot from its middle.
+  const slotBtn = tools(page).getByRole('button', { name: 'Slot', exact: true });
+  await m.press(slotBtn);
+  await m.press(slotBtn);
+  const centerSlotBtn = page.locator('.sketch-flyout').getByRole('button', { name: 'Slot from its middle', exact: true });
+  await expect(centerSlotBtn).toBeVisible();
+  if (m.touch) {
+    const box = (await centerSlotBtn.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+  await m.press(centerSlotBtn);
+
+  const c = await m.centre();
+  await m.tapAt({ x: c.x, y: c.y });
+  const lengthInput = field(page, /Length/);
+  await expect(lengthInput).toBeVisible();
+  if (m.touch) {
+    const box = (await lengthInput.boundingBox())!;
+    expect(box.height).toBeGreaterThanOrEqual(44);
+  }
+
+  if (!m.touch) {
+    await page.mouse.move(...(await at(page, c.x + 60, c.y)));
+    await lengthInput.fill('16');
+    await lengthInput.press('Enter');
+    const widthInput = field(page, /Width/);
+    await expect(widthInput).toBeVisible();
+    await page.mouse.move(...(await at(page, c.x, c.y - 30)));
+    await widthInput.fill('6');
+    await widthInput.press('Enter');
+  } else {
+    await m.tapAt({ x: c.x + 60, y: c.y });
+    await expect(field(page, /Width/)).toBeVisible();
+    await m.tapAt({ x: c.x, y: c.y - 30 });
+  }
+  await expect.poll(async () => await sketchOf(page)).toMatchObject({ curves: 7, areas: 1, open: 0 });
+
+  await m.press(tools(page).getByRole('button', { name: 'Extrude (Enter)', exact: true }));
+  const panel = panelOf(page, 'Extrude');
+  await expect(panel).toHaveAttribute('data-phase', 'exact', { timeout: 90_000 });
+  if (!m.touch) {
+    await m.canvas.focus();
+    await page.keyboard.type('5');
+    await page.keyboard.press('Enter');
+    await expect(panel).toHaveAttribute('data-phase', 'exact', { timeout: 90_000 });
+  }
+  await m.press(panel.getByRole('button', { name: 'Apply' }));
+  await expect(panel).toBeHidden({ timeout: 90_000 });
+  await ready(page);
+  const vol = await m.volume('Extrusion');
+  if (!m.touch) {
+    // Center-to-center length 16 mm, width 6 mm (r = 3), extrusion depth 5 mm -> 5 * (16 * 6 + pi * 9)
+    expect(vol).toBeCloseTo(5 * (16 * 6 + Math.PI * 9), 2);
+  } else {
+    expect(vol).toBeGreaterThan(50);
+  }
+});

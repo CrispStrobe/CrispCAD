@@ -232,14 +232,20 @@ export class SketchDraft {
   return {curves};
  }
  /** Two half circles of radius `r` round `a` and `b`, joined by lines. */
- slot(a:P,b:P,r:number):{curves:string[]}{
+ slot(a:P,b:P,r:number):{curves:string[];centerline:string}{
   const l=dist(a,b);if(l<.01||!(r>=.005))throw new Error(t('That slot is too small.'));
   const x=-(b[1]-a[1])/l*r,y=(b[0]-a[0])/l*r,[p,q,s,u]=([[a[0]-x,a[1]-y],[b[0]-x,b[1]-y],[b[0]+x,b[1]+y],[a[0]+x,a[1]+y]] as SketchPoint[]).map(v=>this.point(v));
   const curves=[this.line(p,q),this.arc(q,s,1),this.line(s,u),this.arc(u,p,1)];
   curves.forEach((c,i)=>this.rule({kind:'tangent',a:c,b:curves[(i+1)%4]}));this.rule({kind:'equal',a:curves[1],b:curves[3]});
   // Helper lines across the ends keep them half circles, and carry the middles that sizes are measured from.
-  const m=this.point(a),n=this.point(b);this.rule({kind:'midpoint',point:m,curve:this.line(u,p,true)});this.rule({kind:'midpoint',point:n,curve:this.line(q,s,true)});this.line(m,n,true);
-  return {curves};
+  const m=this.point(a),n=this.point(b);this.rule({kind:'midpoint',point:m,curve:this.line(u,p,true)});this.rule({kind:'midpoint',point:n,curve:this.line(q,s,true)});const centerline=this.line(m,n,true);
+  return {curves,centerline};
+ }
+ /** A slot symmetric about `middle`, with one arc centre at `end`. */
+ centredSlot(m:P,end:P,r:number):{curves:string[];centerline:string;middle:string}{
+  const a:P=[2*m[0]-end[0],2*m[1]-end[1]],made=this.slot(a,end,r),middle=this.point(m);
+  this.rule({kind:'midpoint',point:middle,curve:made.centerline});
+  return {...made,middle};
  }
  /** A smooth curve through points, made of arcs that run into each other. */
  smooth(through:readonly P[],closed=false,ways?:readonly SketchPoint[]):{curves:string[]}{
