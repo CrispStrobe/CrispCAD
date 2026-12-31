@@ -60,7 +60,7 @@ to lie on its surface.
 - Refused as a whole (nothing is imported; the message names the entity and directory entry):
   text that is not IGES, malformed or cut short; no closed solid; surfaces that do not close into
   a solid (open sheets: the exact kernel stores closed solids only); geometry it cannot carry over
-  exactly (conic arcs 104, parametric splines 112/114, offset curves and surfaces 130/140, CSG
+  exactly (offset curves and surfaces 130/140, CSG
   solids 150–184, composite generatrices); a boundary off its surface; and the limits below.
 - Left out and listed in the import's output, by entity type and directory entry: wireframe
   curves and points not used by a solid, annotation and structure (2xx, 3xx, 4xx), hidden (blanked)

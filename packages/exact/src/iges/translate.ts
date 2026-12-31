@@ -742,10 +742,36 @@ class Translator{
      case 142:mark(e,[1,2,3]);break;
      case 143:mark(e,[1,...range(3,n(2))]);break;
      case 144:mark(e,[0,3,...range(4,n(2))]);break;
-     case 141:mark(e,[2]);break;
+     case 141:{
+      const refs=[2],count=Math.min(Math.max(0,n(3)),100_000);
+      let at=4;
+      for(let j=0;j<count;j++){
+       refs.push(at);
+       const k=Math.min(Math.max(0,n(at+2)),1000);
+       for(let q=0;q<k;q++)refs.push(at+3+q);
+       at+=3+k;
+      }
+      mark(e,refs);break;
+     }
      case 186:mark(e,[0,...range(3,n(2),2)]);break;
      case 514:mark(e,range(1,n(0),2));break;
      case 510:mark(e,[0,...range(3,n(1))]);break;
+     case 508:{
+      const refs:number[]=[],count=Math.min(Math.max(0,n(0)),100_000);
+      let at=1;
+      for(let i=0;i<count;i++){
+       refs.push(at+1);
+       const k=Math.min(Math.max(0,n(at+4)),1000);
+       for(let q=0;q<k;q++)refs.push(at+6+2*q);
+       at+=5+2*k;
+      }
+      mark(e,refs);break;
+     }
+     case 504:{
+      const refs:number[]=[],count=Math.min(Math.max(0,n(0)),1_000_000);
+      for(let i=0;i<count;i++){const base=1+5*i;refs.push(base,base+1,base+3);}
+      mark(e,refs);break;
+     }
      case 308:mark(e,range(3,n(2)));break;
      case 408:mark(e,[0]);break;
      // Match analytic(): radii and semi-angles are scalars, even when they equal a DE.

@@ -50,6 +50,7 @@ export const messages: Record<string,string> = {
   "Request cancelled": "Anfrage abgebrochen",
   "Geometry worker exited": "Der Geometrie-Worker wurde beendet",
   "Geometry exceeded 30 seconds": "Die Geometrieberechnung hat 30 Sekunden überschritten",
+  "Geometry exceeded {0} seconds": "Die Geometrieberechnung hat {0} Sekunden überschritten",
   "Project changed outside this session. Existing file and history were preserved.": "Das Projekt wurde außerhalb dieser Sitzung geändert. Die vorhandene Datei und der Verlauf wurden erhalten.",
   "Choose a regular history-inclusive .bcad file of at most 64 MiB": "Wähle eine reguläre .bcad-Datei mit Verlauf und höchstens 64 MiB",
   "Project already has an MCP writer lock: {0}. Stop that writer, or inspect a stale lock before removing it.": "Das Projekt hat bereits eine MCP-Schreibsperre: {0}. Beende den schreibenden Prozess oder überprüfe eine veraltete Sperre, bevor du sie entfernst.",

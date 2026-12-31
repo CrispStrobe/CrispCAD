@@ -9,6 +9,33 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2026-12-31
+
+### IGES/MCP soundness fixes and rounded-rectangle / across-flats CLI & MCP parity (P56)
+
+- **IGES `roots()` reference scanning (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`):**
+  Follow-up to `2503ddc` and `754d1c7`: extended `roots()` to scan `141` Boundary model-space
+  and parameter-space curve pointers (`CRVPTR_j`, `PSCPTR`), `504` Edge List curve/vertex-list
+  pointers (`CURV`, `SVLP`, `TVLP`), and `508` Loop edge-list and p-curve pointers so logically
+  grouped (`subordinate = 2`) or independent curves owned by a B-rep solid or bounded surface no
+  longer leak into `roots()` as spurious wireframe skip warnings. Updated `docs/IGES-IMPORT.md`
+  to remove already-supported entities 104, 112, and 114 from the refused list.
+- **Consistent CLI/MCP time limit on geometry worker (`apps/mcp/host.mjs`, `de-mcp.ts`):**
+  Follow-up to `63587cb`: passed `seconds` (`options.commandSeconds ?? DEFAULT_COMMAND_SECONDS`)
+  into `createWorkerClient(seconds)` so `--command-seconds` raises the geometry worker timeout
+  alongside the exact worker timeout (preserving `'Geometry exceeded 30 seconds'` at 30 s).
+- **Rounded-rectangle & across-flats/across-corners parity (`packages/core/src/face-sketch-commands.ts`, `draw-commands.ts`, `command-registry.ts`, `apps/mcp/host.mjs`, German locales):**
+  Added `--corner-radius <mm>` (MCP `cornerRadius`) for `--rect` in `face-sketch` /
+  `cad_sketch_on_face` (using `createRoundedRectangleProfile` for exact 4-arc cylindrical corners),
+  `--across-corners` (MCP `acrossCorners`) for `--polygon`, and `rounded-rect X,Y X,Y <radius>`
+  plus `polygon X,Y X,Y <sides> [across-flats]` in `draw-sketch` / `cad_draw_sketch`, with full
+  German translations (`npm run check:i18n`: 8,871 messages, 10,020 references). No document schema bump.
+
+Verified locally: `npm run build:packages`, `npm run check:i18n`, and 30/30 Vitest across
+`tests/iges-import.test.ts` (21/21, including new logically grouped 504/141 test),
+`tests/p56-sketch-mcp-parity.test.ts` (3/3), `tests/code-2d-handles-and-mcp.test.ts` (3/3),
+and `tests/mcp-face-sketch.test.ts` (3/3).
+
 ## 2026-12-30
 
 ### P51. Land the v122 SDK on CrispWright main

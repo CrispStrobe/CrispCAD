@@ -102,6 +102,36 @@ describe('solids against analytic values',()=>{
  it('imports one plate from a group (402) containing a logically dependent solid (186)',async()=>{
   await expectSolids('sample-plate-with-holes.igs',[{volume:40000-1280*PI,area:10600+64*PI,min:[0,0,0],max:[80,50,10]}]);
  },120_000);
+ it('does not report logically grouped 504 edge curves or 141 boundary curves as unused wireframe',()=>{
+  const box=igesFixtures()['box-brep.igs'];
+  const groupedEdges=new TextEncoder().encode(writeIgesFixture({
+   ...box,
+   entities:box.entities.map(e=>e.type===110?{...e,status:[0,2,0,0] as [number,number,number,number]}:e),
+  }));
+  const res1=igesToStep(groupedEdges,'box-grouped-edges.igs');
+  expect(res1.bodies).toEqual([{name:'BOX',color:'#ff0000',faces:6}]);
+  expect(res1.report.join('\n')).not.toMatch(/wireframe/i);
+
+  // Also test a 143 bounded surface + 141 boundary entity whose 110 curves are logically grouped (subordinate=2).
+  // Attach a dummy 143/141 pair on top of box-brep? Better: 6 bounded 143 faces forming a 10x10x10 cube.
+  const pts:readonly [number,number,number][]=[[0,0,0],[10,0,0],[10,10,0],[0,10,0],[0,0,10],[10,0,10],[10,10,10],[0,10,10]];
+  const quads:readonly [number,number,number,number,number,number,number,number][]=[
+   [0,3,2,1,0,0,-1,0],[4,5,6,7,0,0,1,10],[0,1,5,4,0,-1,0,0],
+   [2,3,7,6,0,1,0,10],[0,4,7,3,-1,0,0,0],[1,2,6,5,1,0,0,10],
+  ];
+  const entities:{type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]}[]=[];
+  const add=(e:{type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]})=>{entities.push(e);return entities.length;};
+  for(const [a,b,c,d,nx,ny,nz,dist] of quads){
+   const plane=add({type:108,form:0,params:[nx,ny,nz,dist,0,0,0,0,0],status:[0,2,0,0]});
+   const loop=[[a,b],[b,c],[c,d],[d,a]].map(([u,v])=>add({type:110,params:[...pts[u],...pts[v]],status:[0,2,0,0]}));
+   const bnd=add({type:141,params:[0,0,ref(plane),4,...loop.flatMap(crv=>[ref(crv),1,0])],status:[0,2,0,0]});
+   add({type:143,params:[0,ref(plane),1,ref(bnd)],status:[0,2,0,0]});
+  }
+  const res2=igesToStep(new TextEncoder().encode(writeIgesFixture({entities})),'bounded-143-grouped.igs');
+  expect(res2.bodies).toHaveLength(1);
+  expect(res2.bodies[0].faces).toBe(6);
+  expect(res2.report.join('\n')).not.toMatch(/wireframe/i);
+ });
  it('orients loops written the wrong way round, and keeps a void shell',async()=>{
   await expectSolids('box-brep-reversed-loops.igs',[{volume:6000,area:2200}]);
   await expectSolids('box-brep-cavity.igs',[{volume:1000-64,area:600+96}]);

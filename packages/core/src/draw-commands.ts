@@ -43,11 +43,11 @@ export interface DrawHost {
  record?:<T>(invocation:string,commit:()=>T)=>T;
 }
 export interface DrawOutput {output:string;edited:boolean;invocation:string;id?:string}
-const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: point|move-point|line|arc|circle|rect|middle-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
+const usage=()=>t('Usage: draw-sketch show <sketch> | draw-sketch new "name" [--plane XY|XZ|YZ|"datum"] [--face <face> [--body "body"] [--on X,Y,Z on a curved face]] : <steps> | draw-sketch <sketch> <steps>. Steps, with ; between them: point|move-point|line|arc|circle|rect|middle-rect|rounded-rect|polygon|star|slot|ellipse|curve|text|rows|round|edges|rule|size|set|fillet|chamfer|trim|split|offset|mirror|move|helper|apart|remove');
 /** What each step takes, for a step that is written wrong. */
 const STEPS:Record<string,string>={
  point:'point X,Y …','move-point':'move-point <point> X,Y',
- line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y',polygon:'polygon X,Y X,Y <sides>',star:'star X,Y X,Y <tips>',
+ line:'line X,Y X,Y … [close]',arc:'arc X,Y through X,Y',circle:'circle X,Y <diameter>',rect:'rect X,Y X,Y','middle-rect':'middle-rect X,Y X,Y','rounded-rect':'rounded-rect X,Y X,Y <radius>',polygon:'polygon X,Y X,Y <sides> [across-flats]',star:'star X,Y X,Y <tips>',
  slot:'slot X,Y X,Y <width>',ellipse:'ellipse X,Y X,Y <half axis>',curve:'curve X,Y X,Y … [close]',text:'text X,Y "words" [height <mm>] [angle <deg>] [font sans|serif|mono] [along <line> [flip]]',
  rows:'rows <line> … count <n> across <mm> [rows <n> up <mm>]',round:'round <line> … about X,Y count <n> [angle <deg>]',edges:'edges all | edges @X,Y … [of "body"]',
  rule:'rule horizontal|vertical|parallel|perpendicular|equal|collinear|tangent|concentric|on|midpoint|symmetric|fix <points and lines>',size:'size <value> <points and lines> [x|y]',
@@ -206,7 +206,24 @@ export async function runDrawCommand(session:CadSession,tail:string,host:DrawHos
    case 'circle':{exactly(2);const size=scalar(words[1]),d=value(size);if(!(d>=.02))throw new Error(t('A circle needs a diameter of at least 0.02 mm.'));const id=draft.circle(draft.point(place(words[0])),d/2);draft.rule({kind:'diameter',curve:id,value:size});return;}
    case 'rect':exactly(2);draft.rectangle(place(words[0]),place(words[1]));return;
    case 'middle-rect':exactly(2);draft.centredRectangle(place(words[0]),place(words[1]));return;
-   case 'polygon':exactly(3);draft.polygon(place(words[0]),place(words[1]),number(words[2],'scalar'));return;
+   case 'rounded-rect':{
+    exactly(3);const rScalar=scalar(words[2]),r=value(rScalar);
+    if(!(r>=0))throw new Error(t('Corner radius must be zero or positive.'));
+    const made=draft.rectangle(place(words[0]),place(words[1]));
+    if(r>1e-6)draft.fillets(made.corners,r,rScalar);
+    return;
+   }
+   case 'polygon':{
+    const flats=flag('across-flats');exactly(3);
+    const m=place(words[0]),p=place(words[1]),sides=number(words[2],'scalar');
+    if(!Number.isInteger(sides)||sides<3||sides>64)throw new Error(t('A polygon has from 3 to 64 sides.'));
+    if(!flats){draft.polygon(m,p,sides);return;}
+    const apothem=dist(m,p);
+    if(!(apothem>=.005))throw new Error(t('A polygon needs a non-zero size.'));
+    const r=apothem/Math.cos(Math.PI/sides),angle=Math.atan2(p[1]-m[1],p[0]-m[0])+Math.PI/sides;
+    draft.polygon(m,[m[0]+r*Math.cos(angle),m[1]+r*Math.sin(angle)],sides);
+    return;
+   }
    case 'star':exactly(3);draft.star(place(words[0]),place(words[1]),number(words[2],'scalar'));return;
    case 'slot':exactly(3);draft.slot(place(words[0]),place(words[1]),number(words[2])/2);return;
    case 'ellipse':exactly(3);draft.ellipse(place(words[0]),place(words[1]),number(words[2]));return;
