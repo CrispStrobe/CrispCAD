@@ -11,6 +11,31 @@ Newest first.
 
 ## 2026-12-31
 
+### Exact B-rep 2-sphere capsules, polygonal pyramids/wedges, and mechanical CAD Script examples (P57)
+
+- **Exact 2-sphere & collinear-sphere capsules (`packages/exact/src/lower-cad-script.ts`):**
+  Extended `lowerHull` to drop strictly contained spheres and lower any 2-sphere hull (equal
+  or unequal radii, arbitrary 3D orientation) and collinear equal-sphere hulls via a single
+  exact 360° meridian `k.revolve` (producing 2 true spherical caps + 1 true cylinder or cone,
+  exact STEP round-trip). Fixed `slabBasis` handedness when `axis` points along `-Z` so
+  `[u, v, axis]` is always right-handed.
+- **Exact polygonal pyramids & convex wedges (`packages/exact/src/lower-cad-script.ts`):**
+  Extended `lowerProfileExtrude` to lower `scaleTop = [0, 0]` on any simple straight-edged
+  polygon (centered, oblique, or concave) as an exact pyramid polyhedron, and single-axis
+  zero tapers (`[sx, 0]` / `[0, sy]`) on convex polygons as exact wedge/ridge polyhedra via
+  `convexHull` + `k.polyhedron`. Verified negative-X full and partial `revolveProfile` parity
+  against Manifold.
+- **Four new mechanical CAD Script examples (`packages/core/src/code-examples.ts`, `docs/CODE-MODE.md`):**
+  Added bilingual (EN/DE) examples `slotted-plate` (`roundedRectangle2d`, `slot2d`,
+  `regularPolygon2d`), `bolt-flange` (`polarRepeat2d`, `polarRepeat`), `symmetric-bracket`
+  (`repeat2d`, `mirror2d`), and `horizontal-bore-block` (`teardrop2d`), bringing shipped
+  examples from 34 to 38. No document schema bump.
+
+Verified locally: `npm run build:packages`, `npm run check:i18n` (8,871 German messages,
+10,020 references), and 80/80 Vitest across `tests/exact-script-lowering.test.ts` (5/5,
+including Exact vs Manifold verification of all 4 new examples), `tests/code-examples.test.ts`
+(39/39), `tests/exact-backend.test.ts` (8/8), and `tests/reference-parts.test.ts` (28/28).
+
 ### IGES/MCP soundness fixes and rounded-rectangle / across-flats CLI & MCP parity (P56)
 
 - **IGES `roots()` reference scanning (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`):**

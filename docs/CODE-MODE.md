@@ -135,8 +135,9 @@ The first milestone uses our existing BSD core and Apache-licensed Manifold;
 there are no new production dependencies. See [CAD strategy](PARAMETRIC-CAD-STRATEGY.md)
 and the [MCP interface](MCP.md) for the shared headless path.
 
-The Code an object dialog now includes 34 original examples: primitives, units,
-forward references, mounting plates, washers, spacers, sleeves, brackets, trays,
+The Code an object dialog now includes 38 original examples: primitives, units,
+forward references, mounting plates, slotted plates, polar bolt flanges, symmetric vented plates,
+support-free horizontal bores, washers, spacers, sleeves, brackets, trays,
 lids, handles, clips, guides, patterns and Boolean constructions. Choosing one
 replaces only the current draft; Preview is noncommitting. New created code bodies
 are placed on the workplane; subsequent definition edits preserve their pose.

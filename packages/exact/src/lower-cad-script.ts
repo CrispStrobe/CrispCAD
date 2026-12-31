@@ -324,7 +324,7 @@ function canonicalAxis(v: Vec3): Vec3 | null {
   return u;
 }
 function slabBasis(axis: Vec3): { u: Vec3; v: Vec3 } {
-  if (Math.abs(axis[2]) > 1 - 1e-9) return { u: [1, 0, 0], v: [0, 1, 0] };
+  if (Math.abs(axis[2]) > 1 - 1e-9) return axis[2] >= 0 ? { u: [1, 0, 0], v: [0, 1, 0] } : { u: [1, 0, 0], v: [0, -1, 0] };
   const ref: Vec3 = Math.abs(axis[2]) < 0.9 ? [0, 0, 1] : [1, 0, 0];
   const u = unit3(cross3(ref, axis));
   return { u, v: cross3(axis, u) };
@@ -467,20 +467,115 @@ function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], extent: (p: Cod
   if (leaves.points.length && leaves.spheres.length) unsupported('hull mixing spheres and polyhedral solids has no exact lowering.');
   if (leaves.points.length) { const hull = convexHull(leaves.points), solid = k.polyhedron(hull.points, hull.faces); return prefix === undefined ? solid : nameHull(k, solid, leaves.points, prefix); }
   if (!leaves.spheres.length) return null;
-  const r = leaves.spheres[0].radius;
-  if (leaves.spheres.some(s => Math.abs(s.radius - r) > 1e-12 * r)) unsupported('hull of spheres with different radii has no exact lowering.');
-  const centres = leaves.spheres.map(s => s.centre);
+  // Drop any sphere strictly contained inside another sphere.
+  const active = leaves.spheres.filter((s, i) => !leaves.spheres.some((o, j) => {
+    if (i === j) return false;
+    const d = Math.hypot(s.centre[0] - o.centre[0], s.centre[1] - o.centre[1], s.centre[2] - o.centre[2]);
+    const tol = 1e-9 * Math.max(1, s.radius, o.radius, d);
+    return d + s.radius <= o.radius + tol && (o.radius > s.radius + tol || j < i);
+  }));
+  if (active.length === 1) {
+    const [only] = active;
+    return k.translate(prefix === undefined ? k.sphere(only.radius) : nameNumbered(k, k.sphere(only.radius), prefix), only.centre);
+  }
+  const capsuleOf = (a: { centre: Vec3; radius: number }, b: { centre: Vec3; radius: number }): ExactSolid => {
+    const diff = minus(b.centre, a.centre), d = Math.hypot(diff[0], diff[1], diff[2]);
+    const w: Vec3 = [diff[0] / d, diff[1] / d, diff[2] / d], { u, v } = slabBasis(w);
+    const sinA = Math.max(-1, Math.min(1, (a.radius - b.radius) / d));
+    const cosA = Math.sqrt(Math.max(0, 1 - sinA * sinA)), alpha = Math.asin(sinA);
+    const p0: Vec2 = [0, -a.radius], t1: Vec2 = [a.radius * cosA, a.radius * sinA];
+    const a1 = (-Math.PI / 2 + alpha) / 2, v1: Vec2 = [a.radius * Math.cos(a1), a.radius * Math.sin(a1)];
+    const t2: Vec2 = [b.radius * cosA, d + b.radius * sinA], p3: Vec2 = [0, d + b.radius];
+    const a2 = (alpha + Math.PI / 2) / 2, v2: Vec2 = [b.radius * Math.cos(a2), d + b.radius * Math.sin(a2)];
+    const meridian = k.profile.path(p0, [
+      { kind: 'arc', via: v1, to: t1 },
+      { kind: 'line', to: t2 },
+      { kind: 'arc', via: v2, to: p3 },
+      { kind: 'line', to: p0 },
+    ]);
+    const solid = k.revolve(meridian, 360);
+    const named = prefix === undefined ? solid : nameNumbered(k, solid, prefix);
+    return rigid(k, named, [u[0], v[0], w[0], a.centre[0], u[1], v[1], w[1], a.centre[1], u[2], v[2], w[2], a.centre[2]]);
+  };
+  if (active.length === 2) return capsuleOf(active[0], active[1]);
+  const r = active[0].radius;
+  if (active.some(s => Math.abs(s.radius - r) > 1e-12 * r)) unsupported('hull of three or more spheres with different radii has no exact lowering.');
+  // Collinear equal-radius spheres reduce to the capsule between the two extreme centres.
+  const centres = active.map(s => s.centre);
   const min = [0, 1, 2].map(i => Math.min(...centres.map(c => c[i]))), max = [0, 1, 2].map(i => Math.max(...centres.map(c => c[i])));
   const size = max.map((v, i) => v - min[i]), eps = 1e-9 * Math.max(1, ...size);
   if (size.every(s => s <= eps)) return k.translate(prefix === undefined ? k.sphere(r) : nameNumbered(k, k.sphere(r), prefix), min as unknown as Vec3);
+  const far = active.reduce((best, s) => {
+    const d = Math.hypot(...minus(s.centre, active[0].centre));
+    return d > best.d ? { s, d } : best;
+  }, { s: active[1], d: Math.hypot(...minus(active[1].centre, active[0].centre)) });
+  if (far.d > eps) {
+    const dir = unit3(minus(far.s.centre, active[0].centre));
+    const collinear = active.every(s => Math.hypot(...cross3(minus(s.centre, active[0].centre), dir)) <= eps * 10);
+    if (collinear) {
+      const sorted = [...active].sort((p, q) => dot3(p.centre, dir) - dot3(q.centre, dir));
+      return capsuleOf(sorted[0], sorted[sorted.length - 1]);
+    }
+  }
   // hull(equal spheres) = Minkowski(hull(centres), ball). With the centres spanning an
   // axis-aligned box that is the box grown by r with every edge filleted at r: exact.
   const corner = (i: number) => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]];
   const boxCorners = [0, 1, 2, 3, 4, 5, 6, 7].every(i => centres.some(c => c.every((v, j) => Math.abs(v - corner(i)[j]) <= eps)));
-  if (!boxCorners || size.some(s => s <= eps)) unsupported('hull of spheres is lowered exactly only when the centres span an axis-aligned box (an all-edge fillet).');
+  if (!boxCorners || size.some(s => s <= eps)) unsupported('hull of spheres is lowered exactly only for two spheres, collinear equal spheres, or equal spheres at the corners of an axis-aligned box.');
   const grown = k.box(size.map(s => s + 2 * r) as unknown as Vec3);
   const round = k.fillet(grown, r, 'all');
   return k.translate(prefix === undefined ? round : nameRoundedBox(k, round, prefix), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
+}
+
+/** Single simple CCW straight-edged polygon contour (no holes, no arcs), or null. */
+function singleStraightLoop(p: CodeProfile): [number, number][] | null {
+  const ensureCCW = (pts: [number, number][]): [number, number][] | null => {
+    if (pts.length < 3) return null;
+    let area2 = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const a = pts[i], b = pts[(i + 1) % pts.length];
+      area2 += a[0] * b[1] - b[0] * a[1];
+    }
+    if (Math.abs(area2) <= 1e-12) return null;
+    return area2 < 0 ? [...pts].reverse() : pts;
+  };
+  switch (p.kind) {
+    case 'rectangle': {
+      const [w, h] = p.size, x0 = p.center ? -w / 2 : 0, y0 = p.center ? -h / 2 : 0;
+      return [[x0, y0], [x0 + w, y0], [x0 + w, y0 + h], [x0, y0 + h]];
+    }
+    case 'polygon':
+      return p.arcs || p.contours.length !== 1 ? null : ensureCCW(p.contours[0].map(q => [q[0], q[1]]));
+    case 'move': {
+      const pts = singleStraightLoop(p.profile);
+      return pts && pts.map(([x, y]) => [x + p.vector[0], y + p.vector[1]]);
+    }
+    case 'rotate': {
+      const pts = singleStraightLoop(p.profile);
+      if (!pts) return null;
+      const a = p.angle * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+      return pts.map(([x, y]) => [c * x - s * y, s * x + c * y]);
+    }
+    case 'scale': {
+      const pts = singleStraightLoop(p.profile);
+      return pts && ensureCCW(pts.map(([x, y]) => [x * p.vector[0], y * p.vector[1]]));
+    }
+    case 'affine': {
+      const pts = singleStraightLoop(p.profile);
+      if (!pts) return null;
+      const m = p.matrix;
+      return ensureCCW(pts.map(([x, y]) => [m[0] * x + m[1] * y + m[2], m[3] * x + m[4] * y + m[5]]));
+    }
+    default: return null;
+  }
+}
+function isConvexCCW(pts: readonly [number, number][]): boolean {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a = pts[i], b = pts[(i + 1) % n], c = pts[(i + 2) % n];
+    if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-9) return false;
+  }
+  return true;
 }
 
 /** Exact lowering of `extrudeProfile` including straight, tapered (`scaleTop`), and twisted (`twist`) forms. */
@@ -518,10 +613,29 @@ function lowerProfileExtrude(k: ExactKernel, shape: Extract<CodeShape, { kind: '
     if (disk && Math.hypot(disk.center[0], disk.center[1]) < 1e-9) {
       return k.translate(k.cone(disk.radius, 0, shape.height), [0, 0, shape.height / 2]);
     }
-    unsupported('Tapered extrusions to a sharp point (scale 0) have exact lowering for centered circles only.');
+    const loop = singleStraightLoop(shape.profile);
+    if (loop) {
+      const n = loop.length;
+      const pts: Vec3[] = [...loop.map(([x, y]): Vec3 => [x, y, 0]), [0, 0, shape.height]];
+      const faces: number[][] = [
+        Array.from({ length: n }, (_, i) => n - 1 - i),
+        ...Array.from({ length: n }, (_, i) => [i, (i + 1) % n, n]),
+      ];
+      return k.polyhedron(pts, faces);
+    }
+    unsupported('Tapered extrusions to a sharp point (scale 0) have exact lowering for centered circles and simple polygons.');
   }
   if (!(sx > 0 && sy > 0)) {
-    unsupported('Tapered extrusions with a zero axis scale have no exact lowering yet.');
+    const loop = singleStraightLoop(shape.profile);
+    if (loop && isConvexCCW(loop) && (sx > 0 || sy > 0)) {
+      const pts: Vec3[] = [
+        ...loop.map(([x, y]): Vec3 => [x, y, 0]),
+        ...loop.map(([x, y]): Vec3 => [x * sx, y * sy, shape.height]),
+      ];
+      const hull = convexHull(pts);
+      return k.polyhedron(hull.points, hull.faces);
+    }
+    unsupported('Tapered extrusions with a zero axis scale have exact lowering for simple convex polygons.');
   }
   if (uniform) {
     const disk = profileDisk(shape.profile);

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: BSD-3-Clause
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { createCadSession } from '@brickwright/cad-core';
+import { codeExampleProgram, createCadSession } from '@brickwright/cad-core';
 import { createExactBackend } from '@brickwright/cad-exact';
 import type { ExactBackend } from '@brickwright/cad-exact';
 import { createGeometryKernel } from '@brickwright/cad-geometry';
@@ -244,5 +244,100 @@ describe('Exact B-rep CAD Script lowering: disk minkowski2d, tapered/twisted ext
     // Pure polyhedral hull of differing heights continues to work via 3D convex hull
     const polyHull = evalBoth('return hull(box(10, 10, 4), move([0, 0, 10], box(4, 4, 2)));');
     expect(Math.abs(polyHull.exact.volume - polyHull.mesh.volume) / polyHull.exact.volume).toBeLessThan(1e-6);
+  });
+
+  it('lowers 2-sphere capsules (equal and unequal radii), contained spheres, and collinear equal spheres to exact B-rep', () => {
+    // Equal-radius capsule along oblique 3D diagonal
+    const dDiag = Math.hypot(12, 16, 20);
+    const diag = evalBoth('return hull(sphere(5, 64), move([12, 16, 20], sphere(5, 64)));');
+    const diagVol = (4 / 3) * Math.PI * 125 + Math.PI * 25 * dDiag;
+    expect(diag.exact.volume).toBeCloseTo(diagVol, 2);
+    expectBoundsClose(diag.exact.bounds, diag.mesh.bounds, 0.1);
+    expect(diag.faces.filter(f => f.surface === 'sphere')).toHaveLength(2);
+    expect(diag.faces.filter(f => f.surface === 'cylinder')).toHaveLength(1);
+
+    // Equal-radius capsule along -Z (exercises right-handed slabBasis for -Z)
+    const negZ = evalBoth('return hull(sphere(4, 64), move([0, 0, -20], sphere(4, 64)));');
+    expect(negZ.exact.volume).toBeCloseTo((4 / 3) * Math.PI * 64 + Math.PI * 16 * 20, 2);
+    expectBoundsClose(negZ.exact.bounds, negZ.mesh.bounds, 0.1);
+
+    // Unequal-radius conical capsule (r1 = 8, r2 = 4, d = 25 along +Y)
+    const r1 = 8, r2 = 4, d = 25;
+    const sinA = (r1 - r2) / d, cosA = Math.sqrt(1 - sinA * sinA);
+    const v1 = Math.PI * r1 ** 3 * (2 / 3 + sinA - (sinA ** 3) / 3);
+    const vc = (Math.PI / 3) * d * (cosA ** 4) * (r1 * r1 + r1 * r2 + r2 * r2);
+    const v2 = Math.PI * r2 ** 3 * (2 / 3 - sinA + (sinA ** 3) / 3);
+    const coneCap = evalBoth('return hull(sphere(8, 64), move([0, 25, 0], sphere(4, 64)));');
+    expect(coneCap.exact.volume).toBeCloseTo(v1 + vc + v2, 2);
+    expectBoundsClose(coneCap.exact.bounds, coneCap.mesh.bounds, 0.15);
+    expect(coneCap.faces.filter(f => f.surface === 'sphere')).toHaveLength(2);
+    expect(coneCap.faces.filter(f => f.surface === 'cone')).toHaveLength(1);
+
+    // STEP export round-trip of conical capsule
+    const step = exact.exportStep(coneCap.doc);
+    exact.kernel.scope(() => {
+      const back = exact.kernel.importStep(step.step);
+      expect(exact.kernel.volume(back)).toBeCloseTo(v1 + vc + v2, 2);
+      return 0;
+    });
+
+    // Contained sphere collapses cleanly to the outer sphere
+    const contained = evalBoth('return hull(sphere(10, 64), move([3, 0, 0], sphere(4, 64)));');
+    expect(contained.exact.volume).toBeCloseTo((4 / 3) * Math.PI * 1000, 2);
+
+    // Collinear equal spheres reduce to the extreme-endpoint capsule
+    const collinear = evalBoth('return hull(sphere(4, 64), move([10, 0, 0], sphere(4, 64)), move([24, 0, 0], sphere(4, 64)));');
+    expect(collinear.exact.volume).toBeCloseTo((4 / 3) * Math.PI * 64 + Math.PI * 16 * 24, 2);
+  });
+
+  it('lowers polygonal pyramids, convex wedges, negative-X revolutions, and all new mechanical examples to exact B-rep', () => {
+    // Centered rectangular pyramid (scaleTop = [0, 0])
+    const pyr = evalBoth('return extrudeProfile(15, rectangle2d(20, 10, true), 0, 1, 0, 0);');
+    expect(pyr.exact.volume).toBeCloseTo(1000, 3);
+    expectBoundsClose(pyr.exact.bounds, pyr.mesh.bounds, 0.01);
+
+    // Off-center oblique pyramid
+    const oblPyr = evalBoth('return extrudeProfile(12, move2d(6, 4, rectangle2d(8, 6, true)), 0, 1, 0, 0);');
+    expect(oblPyr.exact.volume).toBeCloseTo(192, 3);
+    expectBoundsClose(oblPyr.exact.bounds, oblPyr.mesh.bounds, 0.01);
+
+    // Hexagonal pyramid
+    const hexPyr = evalBoth('return extrudeProfile(18, regularPolygon2d(6, 10), 0, 1, 0, 0);');
+    expect(hexPyr.exact.volume).toBeCloseTo((18 * (Math.sqrt(3) / 2) * 100) / 3, 3);
+
+    // Concave L-shaped pyramid
+    const lPyr = evalBoth('return extrudeProfile(12, polygon2d([[0,0],[12,0],[12,4],[4,4],[4,12],[0,12]]), 0, 1, 0, 0);');
+    expect(lPyr.exact.volume).toBeCloseTo(320, 3);
+    expectBoundsClose(lPyr.exact.bounds, lPyr.mesh.bounds, 0.01);
+
+    // Roof prism (scaleTop = [1, 0]) and hipped-roof wedge (scaleTop = [0.5, 0])
+    const roof = evalBoth('return extrudeProfile(10, rectangle2d(20, 10, true), 0, 1, 1, 0);');
+    expect(roof.exact.volume).toBeCloseTo(1000, 3);
+    expectBoundsClose(roof.exact.bounds, roof.mesh.bounds, 0.01);
+
+    const hipped = evalBoth('return extrudeProfile(10, rectangle2d(20, 10, true), 0, 1, 0.5, 0);');
+    expect(hipped.exact.volume).toBeCloseTo((2000 * 5) / 12, 3);
+    expectBoundsClose(hipped.exact.bounds, hipped.mesh.bounds, 0.01);
+
+    // Y-ridge wedge (scaleTop = [0, 0.75])
+    const yWedge = evalBoth('return extrudeProfile(12, rectangle2d(10, 16, true), 0, 1, 0, 0.75);');
+    expect(yWedge.exact.volume).toBeCloseTo(12 * 160 * (1 - 1.25 / 2 + 0.25 / 3), 3);
+    expectBoundsClose(yWedge.exact.bounds, yWedge.mesh.bounds, 0.01);
+
+    // Negative-X full and partial revolution (revolveProfile orientation check)
+    const negRevFull = evalBoth('return revolve(move2d(-10, 0, rectangle2d(4, 10, true)), 360, 64);');
+    expect(negRevFull.exact.volume).toBeCloseTo(2 * Math.PI * 10 * 40, 2);
+    expectBoundsClose(negRevFull.exact.bounds, negRevFull.mesh.bounds, 0.05);
+
+    const negRevHalf = evalBoth('return revolve(move2d(-10, 0, rectangle2d(4, 10, true)), 180, 64);');
+    expect(negRevHalf.exact.volume).toBeCloseTo(Math.PI * 10 * 40, 2);
+    expectBoundsClose(negRevHalf.exact.bounds, negRevHalf.mesh.bounds, 0.05);
+
+    // All 4 new mechanical code examples build cleanly on both Exact B-rep and Manifold
+    for (const id of ['slotted-plate', 'bolt-flange', 'symmetric-bracket', 'horizontal-bore-block']) {
+      const res = evalBoth(codeExampleProgram(id).source);
+      expect(res.exact.volume, id).toBeGreaterThan(0);
+      expect(Math.abs(res.exact.volume - res.mesh.volume) / res.exact.volume, id).toBeLessThan(0.01);
+    }
   });
 });
