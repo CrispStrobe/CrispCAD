@@ -91,7 +91,7 @@ describe('document lowering',()=>{
   expect((error as ExactLoweringError).diagnostic).toMatchObject({code:'unsupported',feature:'mesh',bodyId:s.state.document.roots[0]});
   expect((error as Error).message).toMatch(/Scan \(mesh\): This mesh is not a clean solid/);
   const code=createCadSession();
-  code.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:'return minkowski(box(4,4,4), sphere(1,24));'},'Rounded');
+  code.addCode({version:1,language:'brickwright-cad-script',parameters:{},source:'return minkowski(frustum(6,2,10,24), sphere(1,24));'},'Rounded');
   expect(()=>exact.measure(code.state.document)).toThrow(/Rounded \(code\): minkowski has no exact lowering/);
   // A solid that took long is kept for the next request; nothing else may stay.
   exact.forgetSolids();expect(exact.kernel.memory().handles).toBe(0);

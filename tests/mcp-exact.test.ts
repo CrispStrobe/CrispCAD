@@ -40,7 +40,7 @@ it('runs export step and measure exact as registry commands, with diagnostics na
  expect(run.results[0]).toMatchObject({command:'measure',edited:false,kernel:{id:'smlib'}});
  expect(run.results[0].output).toMatch(/A \(.+\): volume 1000 mm³ · area 600 mm²/);
  expect(run.results[1].file).toMatchObject({name:'Coded project.step',mime:'model/step'});
- const minkowski=await host.call('cad_create_code_object',{source:'return minkowski(box(4, 4, 4), sphere(1, 24));',name:'Rounded',expectedRevision:revision});
+ const minkowski=await host.call('cad_create_code_object',{source:'return minkowski(frustum(6, 2, 10, 24), sphere(1, 24));',name:'Rounded',expectedRevision:revision});
  await expect(host.call('cad_run_commands',{commands:'export step "Rounded"',expectedRevision:minkowski.revision})).rejects.toThrow(/Line 1: Rounded \(code\): minkowski has no exact lowering/);
  await expect(host.call('cad_export_step',{})).rejects.toThrow(/Rounded \(code\)/);
 },120000);

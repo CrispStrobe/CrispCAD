@@ -89,13 +89,27 @@ describe('Exact B-rep CAD Script lowering: disk minkowski2d, tapered/twisted ext
     expect(holed.exact.volume).toBeCloseTo(holedExpected, 2);
     expect(Math.abs(holed.exact.volume - holed.mesh.volume) / holed.exact.volume).toBeLessThan(0.005);
 
-    // General two-polygon Minkowski sum still refuses cleanly
+    // Two convex polygons -> exact 2D Minkowski sum via convexHull2d
+    const twoPolys = evalBoth(
+      'return extrudeProfile(4, minkowski2d(polygon2d([[0,0],[8,0],[4,6]]), polygon2d([[0,0],[4,1],[1,4]])));',
+    );
+    expect(Math.abs(twoPolys.exact.volume - twoPolys.mesh.volume) / twoPolys.exact.volume).toBeLessThan(1e-6);
+    expectBoundsClose(twoPolys.exact.bounds, twoPolys.mesh.bounds, 0.01);
+
+    // Convex polygon + rotated rectangle + disk -> exact rounded Minkowski sum
+    const polyRectDisk = evalBoth(
+      'return extrudeProfile(5, minkowski2d(regularPolygon2d(6, 10), rotate2d(30, rectangle2d(6, 2, true)), circle2d(2, 48)));',
+    );
+    expect(Math.abs(polyRectDisk.exact.volume - polyRectDisk.mesh.volume) / polyRectDisk.exact.volume).toBeLessThan(0.005);
+    expectBoundsClose(polyRectDisk.exact.bounds, polyRectDisk.mesh.bounds, 0.05);
+
+    // Curved + non-disk curved Minkowski sum still refuses cleanly
     const session = createCadSession();
     session.addCode({
       version: 2,
       language: 'brickwright-cad-script',
       parameters: {},
-      source: 'return extrudeProfile(4, minkowski2d(polygon2d([[0,0],[8,0],[4,6]]), polygon2d([[0,0],[4,1],[1,4]])));',
+      source: 'return extrudeProfile(4, minkowski2d(slot2d(12, 4, 32), slot2d(8, 4, 32)));',
     }, 'General');
     expect(() => exact.measure(session.state.document)).toThrow(/minkowski2d has no exact lowering/);
     session.dispose();
@@ -339,5 +353,76 @@ describe('Exact B-rep CAD Script lowering: disk minkowski2d, tapered/twisted ext
       expect(res.exact.volume, id).toBeGreaterThan(0);
       expect(Math.abs(res.exact.volume - res.mesh.volume) / res.exact.volume, id).toBeLessThan(0.01);
     }
+  });
+
+  it('lowers 3D minkowski (box+sphere, cylinder+sphere, prism+cylinder, spheres, rotated boxes) and oriented 8-sphere box hull to exact B-rep', () => {
+    // 1. Classic OpenSCAD rounded box: minkowski(box(12, 8, 6), sphere(2, 32))
+    const rBox = evalBoth('return minkowski(move([3, -2, 1], box(12, 8, 6)), sphere(2, 32));');
+    const rBoxVol = 12 * 8 * 6 + 2 * 2 * (12 * 8 + 12 * 6 + 8 * 6) + Math.PI * 4 * (12 + 8 + 6) + (4 / 3) * Math.PI * 8;
+    expect(rBox.exact.volume).toBeCloseTo(rBoxVol, 2);
+    expectBoundsClose(rBox.exact.bounds, rBox.mesh.bounds, 0.08);
+    expect(rBox.faces.filter(f => f.surface === 'plane')).toHaveLength(6);
+    expect(rBox.faces.filter(f => f.surface === 'cylinder')).toHaveLength(12);
+    expect(rBox.faces.filter(f => f.surface === 'sphere')).toHaveLength(8);
+
+    // 2. Cylinder + sphere -> exact revolved rounded-edge cylinder (2 planes, 1 cylinder, 2 tori)
+    const R = 6, H = 10, r = 2;
+    const rCyl = evalBoth('return minkowski(rotate([0, 90, 0], cylinder(6, 10, 48)), move([0, 0, 4], sphere(2, 32)));');
+    const rCylVol = Math.PI * (R + r) ** 2 * H + 2 * Math.PI * R * R * r + Math.PI * Math.PI * R * r * r + (4 / 3) * Math.PI * r ** 3;
+    expect(rCyl.exact.volume).toBeCloseTo(rCylVol, 2);
+    expectBoundsClose(rCyl.exact.bounds, rCyl.mesh.bounds, 0.08);
+    expect(rCyl.faces.filter(f => f.surface === 'plane')).toHaveLength(2);
+    expect(rCyl.faces.filter(f => f.surface === 'cylinder')).toHaveLength(1);
+    expect(rCyl.faces.filter(f => f.surface === 'torus')).toHaveLength(2);
+
+    // STEP round-trip on rounded-edge cylinder preserves exact volume
+    const step = exact.exportStep(rCyl.doc);
+    exact.kernel.scope(() => {
+      const back = exact.kernel.importStep(step.step);
+      expect(exact.kernel.volume(back)).toBeCloseTo(rCylVol, 2);
+      return 0;
+    });
+
+    // 3. Parallel prism + cylinder (classic flat-top rounded extrusion, including concave L-shape)
+    const rPlate = evalBoth('return minkowski(extrudeProfile(8, rectangle2d(20, 12, true)), cylinder(3, 4, 48));');
+    expect(rPlate.exact.volume).toBeCloseTo(12 * (26 * 18 - (4 - Math.PI) * 9), 2);
+    expect(rPlate.exact.bounds.min[2]).toBeCloseTo(-2, 4);
+    expect(rPlate.exact.bounds.max[2]).toBeCloseTo(10, 4);
+    expect(rPlate.faces.filter(f => f.surface === 'cylinder')).toHaveLength(4);
+
+    const rL = evalBoth(
+      'return minkowski(extrudeProfile(6, union2d(rectangle2d(14, 5, false), rectangle2d(5, 14, false))), cylinder(2, 2, 48));',
+    );
+    expect(Math.abs(rL.exact.volume - rL.mesh.volume) / rL.exact.volume).toBeLessThan(0.005);
+    expectBoundsClose(rL.exact.bounds, rL.mesh.bounds, 0.05);
+
+    // 4. Two spheres -> single sphere of summed radius
+    const twoSph = evalBoth('return minkowski(move([2, 0, 0], sphere(3, 32)), move([0, 4, 0], sphere(2, 32)));');
+    expect(twoSph.exact.volume).toBeCloseTo((4 / 3) * Math.PI * 125, 2);
+    expectBoundsClose(twoSph.exact.bounds, twoSph.mesh.bounds, 0.08);
+
+    // 5. Two aligned boxes & two rotated boxes (exact convex polyhedron sum)
+    const twoBoxes = evalBoth('return minkowski(box(6, 4, 2), box(4, 2, 3));');
+    expect(twoBoxes.exact.volume).toBeCloseTo(10 * 6 * 5, 4);
+
+    const rotBoxes = evalBoth('return minkowski(box(10, 6, 4), rotate([0, 0, 45], box(4, 4, 2)));');
+    expect(Math.abs(rotBoxes.exact.volume - rotBoxes.mesh.volume) / rotBoxes.exact.volume).toBeLessThan(1e-6);
+    expectBoundsClose(rotBoxes.exact.bounds, rotBoxes.mesh.bounds, 0.01);
+
+    // 6. Oriented (30°-rotated) 8-sphere box hull lowers to exact rounded box
+    const orientHull = evalBoth(`
+      return hull(
+        rotate([15, 25, 35], union(
+          move([-6, -4, -3], sphere(2, 32)), move([ 6, -4, -3], sphere(2, 32)),
+          move([-6,  4, -3], sphere(2, 32)), move([ 6,  4, -3], sphere(2, 32)),
+          move([-6, -4,  3], sphere(2, 32)), move([ 6, -4,  3], sphere(2, 32)),
+          move([-6,  4,  3], sphere(2, 32)), move([ 6,  4,  3], sphere(2, 32))
+        ))
+      );
+    `);
+    expect(orientHull.exact.volume).toBeCloseTo(rBoxVol, 2);
+    expectBoundsClose(orientHull.exact.bounds, orientHull.mesh.bounds, 0.08);
+    expect(orientHull.faces.filter(f => f.surface === 'cylinder')).toHaveLength(12);
+    expect(orientHull.faces.filter(f => f.surface === 'sphere')).toHaveLength(8);
   });
 });

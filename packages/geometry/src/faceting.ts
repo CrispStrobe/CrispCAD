@@ -113,7 +113,8 @@ function profileFaceting(p:CodeProfile,tools:FacetingTools):Flat{
    const rounds=p.round?turning(inner,p.distance>0):0;
    return {area:f.sag*length(rings(p))+f.area+lost(p.segments)*r*r*rounds,sag:f.sag+(p.round?stand(p.segments)*r:0)};
   }
-  case 'hull':case 'minkowski':{const f=totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));return f.sag?{area:f.sag*length(rings(p))+f.area,sag:f.sag}:FLAT;}
+  case 'hull':{const f=totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));return f.sag?{area:f.sag*length(rings(p))+f.area,sag:f.sag}:FLAT;}
+  case 'minkowski':{const fs=p.profiles.map(q=>profileFaceting(q,tools)),sag=fs.reduce((s,f)=>s+f.sag,0),area=fs.reduce((s,f)=>s+f.area,0);return sag?{area:sag*length(rings(p))+area,sag}:FLAT;}
   case 'union':case 'subtract':case 'intersect':return totalFlat(p.profiles.map(q=>profileFaceting(q,tools)));
   default:return FLAT;
  }
@@ -166,7 +167,8 @@ export function shapeFaceting(shape:CodeShape,tools:FacetingTools,cache=new Map<
     return {volume:g.volume+(g.sag?tools.solid(shape).volume()*6*g.sag/size:0),sag:2*g.sag};
    }
    case 'repeat':{const f=under(shape.shape);return {volume:f.volume*shape.count,sag:f.sag};}
-   case 'hull':case 'minkowski':{const f=total(shape.shapes.map(under));return f.sag?{volume:f.sag*tools.solid(shape).surfaceArea(),sag:f.sag}:NONE;}
+   case 'hull':{const f=total(shape.shapes.map(under));return f.sag?{volume:f.sag*tools.solid(shape).surfaceArea(),sag:f.sag}:NONE;}
+   case 'minkowski':{const sag=shape.shapes.reduce((s,q)=>s+under(q).sag,0);return sag?{volume:sag*tools.solid(shape).surfaceArea(),sag}:NONE;}
    case 'union':case 'subtract':case 'intersect':return total(shape.shapes.map(under));
    default:return NONE;
   }

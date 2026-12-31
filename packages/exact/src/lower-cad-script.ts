@@ -239,10 +239,16 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
     }
     case 'text': return textProfile(k, p);
     case 'minkowski': {
-      if (!p.profiles.length || p.profiles.some(c => c.kind === 'empty')) return null;
+      const flat: CodeProfile[] = [];
+      const pushMinkowski = (c: CodeProfile) => {
+        if (c.kind === 'minkowski') c.profiles.forEach(pushMinkowski);
+        else flat.push(c);
+      };
+      p.profiles.forEach(pushMinkowski);
+      if (!flat.length || flat.some(c => c.kind === 'empty')) return null;
       let diskRadius = 0, tx = 0, ty = 0;
       const others: CodeProfile[] = [];
-      for (const child of p.profiles) {
+      for (const child of flat) {
         const disk = profileDisk(child);
         if (disk) { diskRadius += disk.radius; tx += disk.center[0]; ty += disk.center[1]; }
         else others.push(child);
@@ -269,7 +275,24 @@ function lowerProfile(k: ExactKernel, p: CodeProfile): ExactProfile | null {
         const grown = diskRadius > 0 ? k.profile.offset(rect, diskRadius, true) : rect;
         return cx || cy ? k.profile.translate(grown, [cx, cy]) : grown;
       }
-      return unsupported('minkowski2d has no exact lowering (planar Minkowski sums of curved profiles are not exposed by this kernel adapter).');
+      const loops = others.map(singleStraightLoop);
+      if (loops.every((l): l is [number, number][] => !!l && isConvexCCW(l))) {
+        let acc = convexHull2d(loops[0]);
+        for (let i = 1; i < loops.length; i++) {
+          const next = convexHull2d(loops[i]);
+          if (acc.length * next.length > 4096) {
+            return unsupported('minkowski2d has no exact lowering (convex polygon pair budget exceeded).');
+          }
+          const sums: [number, number][] = [];
+          for (const a of acc) for (const b of next) sums.push([a[0] + b[0], a[1] + b[1]]);
+          acc = convexHull2d(sums);
+        }
+        if (acc.length < 3) return null;
+        const poly = k.profile.polygon([acc]);
+        const grown = diskRadius > 0 ? k.profile.offset(poly, diskRadius, true) : poly;
+        return tx || ty ? k.profile.translate(grown, [tx, ty]) : grown;
+      }
+      return unsupported('minkowski2d has no exact lowering (planar Minkowski sums of curved or non-convex profiles are not exposed by this kernel adapter).');
     }
     case 'union': case 'subtract': case 'intersect': case 'hull': {
       const children = p.profiles.map(c => lowerProfile(k, c));
@@ -518,13 +541,324 @@ function lowerHull(k: ExactKernel, shapes: readonly CodeShape[], extent: (p: Cod
     }
   }
   // hull(equal spheres) = Minkowski(hull(centres), ball). With the centres spanning an
-  // axis-aligned box that is the box grown by r with every edge filleted at r: exact.
+  // axis-aligned or arbitrarily oriented box, that is the box grown by r with every edge filleted at r: exact.
   const corner = (i: number) => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]];
-  const boxCorners = [0, 1, 2, 3, 4, 5, 6, 7].every(i => centres.some(c => c.every((v, j) => Math.abs(v - corner(i)[j]) <= eps)));
-  if (!boxCorners || size.some(s => s <= eps)) unsupported('hull of spheres is lowered exactly only for two spheres, collinear equal spheres, or equal spheres at the corners of an axis-aligned box.');
-  const grown = k.box(size.map(s => s + 2 * r) as unknown as Vec3);
-  const round = k.fillet(grown, r, 'all');
-  return k.translate(prefix === undefined ? round : nameRoundedBox(k, round, prefix), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
+  const axisBox = !size.some(s => s <= eps) && [0, 1, 2, 3, 4, 5, 6, 7].every(i => centres.some(c => c.every((v, j) => Math.abs(v - corner(i)[j]) <= eps)));
+  if (axisBox) {
+    const grown = k.box(size.map(s => s + 2 * r) as unknown as Vec3);
+    const round = k.fillet(grown, r, 'all');
+    return k.translate(prefix === undefined ? round : nameRoundedBox(k, round, prefix), min.map((v, i) => v + size[i] / 2) as unknown as Vec3);
+  }
+  const unique: Vec3[] = [];
+  for (const c of centres) if (!unique.some(u => Math.hypot(...minus(c, u)) <= eps * 10)) unique.push(c);
+  if (unique.length >= 8) {
+    let ch: ReturnType<typeof convexHull> | undefined;
+    try { ch = convexHull(unique); } catch { ch = undefined; }
+    if (ch && ch.points.length === 8) {
+      const p0 = ch.points[0], others = ch.points.slice(1);
+      for (let i = 0; i < 7; i++) {
+        const e1 = minus(others[i], p0), l1 = Math.hypot(...e1);
+        if (!(l1 > eps)) continue;
+        for (let j = i + 1; j < 7; j++) {
+          const e2 = minus(others[j], p0), l2 = Math.hypot(...e2);
+          if (!(l2 > eps) || Math.abs(dot3(e1, e2)) > 1e-6 * l1 * l2) continue;
+          for (let l = j + 1; l < 7; l++) {
+            const e3 = minus(others[l], p0), l3 = Math.hypot(...e3);
+            if (!(l3 > eps) || Math.abs(dot3(e1, e3)) > 1e-6 * l1 * l3 || Math.abs(dot3(e2, e3)) > 1e-6 * l2 * l3) continue;
+            const tol = 1e-6 * Math.max(1, l1, l2, l3);
+            const ok = [0, 1, 2, 3, 4, 5, 6, 7].every(mask => {
+              const target: Vec3 = [
+                p0[0] + (mask & 1 ? e1[0] : 0) + (mask & 2 ? e2[0] : 0) + (mask & 4 ? e3[0] : 0),
+                p0[1] + (mask & 1 ? e1[1] : 0) + (mask & 2 ? e2[1] : 0) + (mask & 4 ? e3[1] : 0),
+                p0[2] + (mask & 1 ? e1[2] : 0) + (mask & 2 ? e2[2] : 0) + (mask & 4 ? e3[2] : 0),
+              ];
+              return ch!.points.some(q => Math.hypot(...minus(q, target)) <= tol);
+            });
+            if (ok) {
+              const u1 = unit3(e1), u2 = unit3(e2);
+              let u3 = unit3(e3);
+              if (dot3(cross3(u1, u2), u3) < 0) u3 = [-u3[0], -u3[1], -u3[2]];
+              const mid: Vec3 = [p0[0] + (e1[0] + e2[0] + e3[0]) / 2, p0[1] + (e1[1] + e2[1] + e3[1]) / 2, p0[2] + (e1[2] + e2[2] + e3[2]) / 2];
+              const grown = k.box([l1 + 2 * r, l2 + 2 * r, l3 + 2 * r]);
+              const round = k.fillet(grown, r, 'all');
+              const named = prefix === undefined ? round : nameRoundedBox(k, round, prefix);
+              return rigid(k, named, [u1[0], u2[0], u3[0], mid[0], u1[1], u2[1], u3[1], mid[1], u1[2], u2[2], u3[2], mid[2]]);
+            }
+          }
+        }
+      }
+    }
+  }
+  return unsupported('hull of spheres is lowered exactly only for two spheres, collinear equal spheres, or equal spheres at the corners of a box.');
+}
+
+// ---- 3D minkowski ----
+type MinkowskiAtom =
+  | { kind: 'sphere'; center: Vec3; radius: number }
+  | { kind: 'box'; center: Vec3; axes: [Vec3, Vec3, Vec3]; size: Vec3; slab: SlabLeaf; vertices: Vec3[] }
+  | { kind: 'cylinder'; center: Vec3; axis: Vec3; radius: number; height: number; segments: number; slab: SlabLeaf }
+  | { kind: 'prism'; slab: SlabLeaf; vertices?: Vec3[] }
+  | { kind: 'convex-poly'; vertices: Vec3[] };
+
+function classifyMinkowski(shape: CodeShape, m: M34): MinkowskiAtom | null | undefined {
+  const linear = (next: M34, child: CodeShape) => classifyMinkowski(child, mul(m, next));
+  switch (shape.kind) {
+    case 'empty': return null;
+    case 'move': return linear(translation(shape.vector), shape.shape);
+    case 'rotate': return linear(eulerRotation(shape.vector), shape.shape);
+    case 'scale': return linear(scaling(shape.vector), shape.shape);
+    case 'mirror': return linear(reflection(shape.vector), shape.shape);
+    case 'axisRotate': return linear(axisRotation(shape.vector, shape.angle), shape.shape);
+    case 'affine': return linear(shape.matrix.slice(0, 12), shape.shape);
+    case 'sphere': {
+      circular('sphere', shape.segments);
+      const cols = [0, 1, 2].map(c => [m[c], m[4 + c], m[8 + c]] as Vec3);
+      const lens = cols.map(c => Math.hypot(...c));
+      if (lens.some(l => !(l > 1e-12))) return undefined;
+      if (Math.max(...lens) - Math.min(...lens) > 1e-7 * Math.max(...lens)) return undefined;
+      for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) if (Math.abs(dot3(cols[i], cols[j])) > 1e-7 * lens[i] * lens[j]) return undefined;
+      return { kind: 'sphere', center: apply(m, [0, 0, 0]), radius: shape.radius * lens[0] };
+    }
+    case 'box': {
+      const cols = [0, 1, 2].map(c => [m[c], m[4 + c], m[8 + c]] as Vec3);
+      const lens = cols.map(c => Math.hypot(...c));
+      if (lens.some(l => !(l > 1e-12))) return undefined;
+      const [hx, hy, hz] = shape.size.map(v => v / 2);
+      const vertices: Vec3[] = [];
+      for (const sx of [-hx, hx]) for (const sy of [-hy, hy]) for (const sz of [-hz, hz]) vertices.push(apply(m, [sx, sy, sz]));
+      const ortho = [[0, 1], [0, 2], [1, 2]].every(([i, j]) => Math.abs(dot3(cols[i], cols[j])) <= 1e-7 * lens[i] * lens[j]);
+      if (!ortho) return { kind: 'convex-poly', vertices };
+      return {
+        kind: 'box',
+        center: apply(m, [0, 0, 0]),
+        axes: [unit3(cols[0]), unit3(cols[1]), unit3(cols[2])],
+        size: [shape.size[0] * lens[0], shape.size[1] * lens[1], shape.size[2] * lens[2]],
+        slab: { kind: 'box', m, size: shape.size },
+        vertices,
+      };
+    }
+    case 'cylinder': {
+      circular('cylinder', shape.segments);
+      const cols = [0, 1, 2].map(c => [m[c], m[4 + c], m[8 + c]] as Vec3);
+      const lens = cols.map(c => Math.hypot(...c));
+      if (lens.some(l => !(l > 1e-12))) return undefined;
+      if (Math.abs(lens[0] - lens[1]) > 1e-7 * Math.max(lens[0], lens[1])) return undefined;
+      for (const [i, j] of [[0, 1], [0, 2], [1, 2]]) if (Math.abs(dot3(cols[i], cols[j])) > 1e-7 * lens[i] * lens[j]) return undefined;
+      const axis = canonicalAxis(cols[2]);
+      if (!axis) return undefined;
+      return {
+        kind: 'cylinder',
+        center: apply(m, [0, 0, 0]),
+        axis,
+        radius: shape.radius * lens[0],
+        height: shape.height * lens[2],
+        segments: shape.segments,
+        slab: { kind: 'cylinder', m, radius: shape.radius, height: shape.height, segments: shape.segments },
+      };
+    }
+    case 'extrude': {
+      const profile: CodeProfile = { kind: 'polygon', contours: [shape.points] };
+      const loop = singleStraightLoop(profile);
+      const vertices = loop && isConvexCCW(loop)
+        ? [...loop.map(([x, y]) => apply(m, [x, y, 0])), ...loop.map(([x, y]) => apply(m, [x, y, shape.height]))]
+        : undefined;
+      return { kind: 'prism', slab: { kind: 'profile', m, height: shape.height, profile }, vertices };
+    }
+    case 'profile-extrude': {
+      if (shape.twist !== 0) return undefined;
+      const untapered = shape.scaleTop[0] === 1 && shape.scaleTop[1] === 1;
+      const loop = singleStraightLoop(shape.profile);
+      const convexLoop = loop && isConvexCCW(loop) ? loop : null;
+      if (untapered) {
+        const vertices = convexLoop
+          ? [...convexLoop.map(([x, y]) => apply(m, [x, y, 0])), ...convexLoop.map(([x, y]) => apply(m, [x, y, shape.height]))]
+          : undefined;
+        return { kind: 'prism', slab: { kind: 'profile', m, height: shape.height, profile: shape.profile }, vertices };
+      }
+      if (convexLoop && shape.scaleTop[0] >= 0 && shape.scaleTop[1] >= 0) {
+        const vertices = [
+          ...convexLoop.map(([x, y]) => apply(m, [x, y, 0])),
+          ...convexLoop.map(([x, y]) => apply(m, [x * shape.scaleTop[0], y * shape.scaleTop[1], shape.height])),
+        ];
+        return { kind: 'convex-poly', vertices };
+      }
+      return undefined;
+    }
+    case 'polyhedron': {
+      if (shape.smooth || shape.ruled || !isConvexPolyhedron(shape.points, shape.faces)) return undefined;
+      return { kind: 'convex-poly', vertices: shape.points.map(p => apply(m, p)) };
+    }
+    default: return undefined;
+  }
+}
+
+function lowerMinkowski(
+  k: ExactKernel,
+  shapes: readonly CodeShape[],
+  extent: (p: CodeProfile) => { min: readonly number[]; max: readonly number[] } | undefined,
+  prefix?: string,
+  lowerOne?: (s: CodeShape) => ExactSolid | null,
+): ExactSolid | null {
+  const flat: CodeShape[] = [];
+  const push = (s: CodeShape) => {
+    if (s.kind === 'minkowski') s.shapes.forEach(push);
+    else flat.push(s);
+  };
+  shapes.forEach(push);
+  if (!flat.length) return null;
+  if (flat.length === 1 && lowerOne) return lowerOne(flat[0]);
+  const atoms: MinkowskiAtom[] = [];
+  for (const s of flat) {
+    const atom = classifyMinkowski(s, IDENTITY);
+    if (atom === null) return null;
+    if (!atom) return unsupported('minkowski has no exact lowering (a general Minkowski sum is not a B-rep operation of this adapter; use fillet/offset intent instead).');
+    atoms.push(atom);
+  }
+  const spheres = atoms.filter((a): a is Extract<MinkowskiAtom, { kind: 'sphere' }> => a.kind === 'sphere');
+  const boxes = atoms.filter((a): a is Extract<MinkowskiAtom, { kind: 'box' }> => a.kind === 'box');
+  const cylinders = atoms.filter((a): a is Extract<MinkowskiAtom, { kind: 'cylinder' }> => a.kind === 'cylinder');
+  const prisms = atoms.filter((a): a is Extract<MinkowskiAtom, { kind: 'prism' }> => a.kind === 'prism');
+  const polys = atoms.filter((a): a is Extract<MinkowskiAtom, { kind: 'convex-poly' }> => a.kind === 'convex-poly');
+  const sphereR = spheres.reduce((sum, s) => sum + s.radius, 0);
+  const sphereC: Vec3 = [
+    spheres.reduce((sum, s) => sum + s.center[0], 0),
+    spheres.reduce((sum, s) => sum + s.center[1], 0),
+    spheres.reduce((sum, s) => sum + s.center[2], 0),
+  ];
+
+  // 1. Spheres only -> single sphere of summed radius at summed centre.
+  if (!boxes.length && !cylinders.length && !prisms.length && !polys.length) {
+    if (!(sphereR > 0)) return null;
+    const s = k.sphere(sphereR);
+    return k.translate(prefix === undefined ? s : nameNumbered(k, s, prefix), sphereC);
+  }
+
+  // 2. Same-orientation boxes + optional spheres -> box or all-edge filleted rounded box.
+  if (boxes.length && !cylinders.length && !prisms.length && !polys.length) {
+    const e0 = boxes[0].axes[0], e1 = boxes[0].axes[1];
+    let e2 = boxes[0].axes[2];
+    if (dot3(cross3(e0, e1), e2) < 0) e2 = [-e2[0], -e2[1], -e2[2]];
+    const frame: [Vec3, Vec3, Vec3] = [e0, e1, e2];
+    const totalSize: [number, number, number] = [0, 0, 0];
+    let aligned = true;
+    for (const b of boxes) {
+      const used = [false, false, false];
+      for (let j = 0; j < 3; j++) {
+        const idx = frame.findIndex((f, kIdx) => !used[kIdx] && Math.abs(dot3(b.axes[j], f)) > 1 - 1e-7);
+        if (idx < 0) { aligned = false; break; }
+        used[idx] = true;
+        totalSize[idx] += b.size[j];
+      }
+      if (!aligned) break;
+    }
+    if (aligned) {
+      const center: Vec3 = [
+        boxes.reduce((sum, b) => sum + b.center[0], sphereC[0]),
+        boxes.reduce((sum, b) => sum + b.center[1], sphereC[1]),
+        boxes.reduce((sum, b) => sum + b.center[2], sphereC[2]),
+      ];
+      const solid = sphereR > 0
+        ? k.fillet(k.box([totalSize[0] + 2 * sphereR, totalSize[1] + 2 * sphereR, totalSize[2] + 2 * sphereR]), sphereR, 'all')
+        : k.box(totalSize);
+      const named = prefix === undefined ? solid : (sphereR > 0 ? nameRoundedBox(k, solid, prefix) : nameNumbered(k, solid, prefix));
+      return rigid(k, named, [e0[0], e1[0], e2[0], center[0], e0[1], e1[1], e2[1], center[1], e0[2], e1[2], e2[2], center[2]]);
+    }
+  }
+
+  // 3. Parallel cylinders + optional spheres -> cylinder or revolved rounded-edge cylinder.
+  if (cylinders.length && !boxes.length && !prisms.length && !polys.length) {
+    const w = cylinders[0].axis;
+    if (cylinders.every(c => Math.abs(dot3(c.axis, w)) > 1 - 1e-7)) {
+      const R = cylinders.reduce((sum, c) => sum + c.radius, 0);
+      const H = cylinders.reduce((sum, c) => sum + c.height, 0);
+      const center: Vec3 = [
+        cylinders.reduce((sum, c) => sum + c.center[0], sphereC[0]),
+        cylinders.reduce((sum, c) => sum + c.center[1], sphereC[1]),
+        cylinders.reduce((sum, c) => sum + c.center[2], sphereC[2]),
+      ];
+      const { u, v } = slabBasis(w);
+      let solid: ExactSolid;
+      if (sphereR > 0) {
+        const r = sphereR, h = H / 2, s45 = Math.SQRT1_2;
+        const p0: Vec2 = [0, -h - r];
+        const meridian = k.profile.path(p0, [
+          { kind: 'line', to: [R, -h - r] },
+          { kind: 'arc', via: [R + r * s45, -h - r * s45], to: [R + r, -h] },
+          { kind: 'line', to: [R + r, h] },
+          { kind: 'arc', via: [R + r * s45, h + r * s45], to: [R, h + r] },
+          { kind: 'line', to: [0, h + r] },
+          { kind: 'line', to: p0 },
+        ]);
+        solid = k.revolve(meridian, 360);
+      } else {
+        solid = k.cylinder(R, H);
+      }
+      const named = prefix === undefined ? solid : nameNumbered(k, solid, prefix);
+      return rigid(k, named, [u[0], v[0], w[0], center[0], u[1], v[1], w[1], center[1], u[2], v[2], w[2], center[2]]);
+    }
+  }
+
+  // 4. Parallel-axis slabs (boxes, cylinders, prisms) without spheres -> extrude(minkowski2d(P_i), sum heights).
+  if (!spheres.length && !polys.length && (cylinders.length || prisms.length)) {
+    const slabs: SlabLeaf[] = [...boxes.map(b => b.slab), ...cylinders.map(c => c.slab), ...prisms.map(p => p.slab)];
+    const seed = cylinders[0]?.slab ?? prisms[0].slab;
+    const axis = canonicalAxis([seed.m[2], seed.m[6], seed.m[10]]);
+    if (axis) {
+      const { u, v } = slabBasis(axis);
+      const projected = slabs.map(slab => projectSlabLeaf(slab, axis, u, v));
+      if (projected.every((p): p is NonNullable<typeof p> => !!p)) {
+        const zMin = projected.reduce((sum, p) => sum + p.zMin, 0);
+        const zMax = projected.reduce((sum, p) => sum + p.zMax, 0);
+        const height = zMax - zMin;
+        if (!(height > 1e-9)) return null;
+        const minkProfile: CodeProfile = { kind: 'minkowski', profiles: projected.map(p => p.profile) };
+        let exactProfile: ExactProfile | null;
+        try {
+          exactProfile = lowerProfile(k, minkProfile);
+        } catch (error) {
+          if (error instanceof ExactKernelError && error.code === 'unsupported') {
+            return unsupported('minkowski has no exact lowering (planar Minkowski sum of its cross-sections is not supported).');
+          }
+          throw error;
+        }
+        if (!exactProfile) return null;
+        const solid = k.extrude(exactProfile, height);
+        const named = prefix === undefined ? solid : nameExtruded(k, solid, profileSource(minkProfile, extent), prefix);
+        const origin: Vec3 = [axis[0] * zMin, axis[1] * zMin, axis[2] * zMin];
+        return rigid(k, named, [u[0], v[0], axis[0], origin[0], u[1], v[1], axis[1], origin[1], u[2], v[2], axis[2], origin[2]]);
+      }
+    }
+  }
+
+  // 5. Pure convex polyhedra (including arbitrarily rotated boxes) -> 3D convex hull of pairwise vertex sums.
+  if (!spheres.length && !cylinders.length) {
+    const vertSets: Vec3[][] = [];
+    let allConvex = true;
+    for (const a of atoms) {
+      if ((a.kind === 'box' || a.kind === 'convex-poly' || a.kind === 'prism') && a.vertices?.length) vertSets.push(a.vertices);
+      else { allConvex = false; break; }
+    }
+    if (allConvex && vertSets.length >= 2) {
+      let acc = convexHull(vertSets[0]).points;
+      for (let i = 1; i < vertSets.length; i++) {
+        const next = convexHull(vertSets[i]).points;
+        if (acc.length * next.length > 4096) {
+          return unsupported('minkowski has no exact lowering (convex polyhedron vertex pair budget exceeded).');
+        }
+        const sums: Vec3[] = [];
+        for (const a of acc) for (const b of next) sums.push([a[0] + b[0], a[1] + b[1], a[2] + b[2]]);
+        acc = convexHull(sums).points;
+      }
+      const hull = convexHull(acc);
+      if (hull.faces.length > MAX_POLYHEDRON_FACES) {
+        return unsupported(`minkowski has no exact lowering (polyhedron exceeds ${MAX_POLYHEDRON_FACES} faces).`);
+      }
+      const solid = k.polyhedron(hull.points, hull.faces);
+      return prefix === undefined ? solid : nameHull(k, solid, hull.points, prefix);
+    }
+  }
+
+  return unsupported('minkowski has no exact lowering (a general Minkowski sum is not a B-rep operation of this adapter; use fillet/offset intent instead).');
 }
 
 /** Single simple CCW straight-edged polygon contour (no holes, no arcs), or null. */
@@ -576,6 +910,28 @@ function isConvexCCW(pts: readonly [number, number][]): boolean {
     if ((b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]) < -1e-9) return false;
   }
   return true;
+}
+/** 2D CCW convex hull (Andrew's monotone chain) removing strictly collinear points. */
+function convexHull2d(pts: readonly [number, number][]): [number, number][] {
+  const sorted = [...pts].sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o: readonly [number, number], a: readonly [number, number], b: readonly [number, number]) =>
+    (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const scale = sorted.reduce((m, [x, y]) => Math.max(m, Math.abs(x), Math.abs(y)), 1);
+  const eps = 1e-10 * scale * scale;
+  const lower: [number, number][] = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= eps) lower.pop();
+    lower.push([p[0], p[1]]);
+  }
+  const upper: [number, number][] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= eps) upper.pop();
+    upper.push([p[0], p[1]]);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
 }
 
 /** Exact lowering of `extrudeProfile` including straight, tapered (`scaleTop`), and twisted (`twist`) forms. */
@@ -780,7 +1136,7 @@ export function lowerCodeShape(k: ExactKernel, shape: CodeShape, naming?: Script
       return cutters.length ? k.subtract(parts[0], ...cutters) : parts[0];
     }
     case 'hull': return lowerHull(k, shape.shapes, extent, prefix);
-    case 'minkowski': return unsupported('minkowski has no exact lowering (a general Minkowski sum is not a B-rep operation of this adapter; use fillet/offset intent instead).');
+    case 'minkowski': return lowerMinkowski(k, shape.shapes, extent, prefix, s => child(s));
     case 'move': { const s = child(shape.shape); return s && k.translate(s, shape.vector); }
     case 'rotate': {
       const s = child(shape.shape);

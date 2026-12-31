@@ -11,6 +11,37 @@ Newest first.
 
 ## 2026-12-31
 
+### Exact 3D `minkowski`, convex-polygon `minkowski2d`, oriented 8-sphere box `hull`, and Manifold off-origin `minkowskiSum` fix (P59)
+
+- **Exact 3D `minkowski(...)` lowering (`packages/exact/src/lower-cad-script.ts`):**
+  Implemented `lowerMinkowski` with nested `minkowski` flattening and affine transform tracking:
+  - Spheres → summed-radius `k.sphere` at summed center.
+  - Same-orientation boxes + optional spheres → `k.box` or all-edge filleted rounded box
+    (`k.fillet(k.box([W+2r, D+2r, H+2r]), r, 'all')`, 6 planes + 12 cylinders + 8 spheres).
+  - Parallel cylinders + optional spheres → `k.cylinder` or exact 360° `k.revolve` rounded-edge
+    cylinder (2 planes + 1 cylinder + 2 tori, verified STEP round-trip).
+  - Parallel-axis slabs (boxes, cylinders, untapered/untwisted prisms) → `k.extrude` of exact
+    `minkowski2d` over projected cross-sections across summed Z extents.
+  - Pure convex polyhedra (including arbitrarily rotated boxes) → 3D `convexHull` of pairwise
+    vertex sums + `k.polyhedron` (bounded by vertex-pair budget and `MAX_POLYHEDRON_FACES`).
+- **Convex-polygon `minkowski2d` & oriented 8-sphere box `hull` (`packages/exact/src/lower-cad-script.ts`):**
+  Added 2D monotone-chain `convexHull2d` so `minkowski2d` lowers arbitrary sums of convex
+  polygons plus optional circular disks (with nested `minkowski2d` flattening). Generalized
+  `lowerHull` of equal spheres to detect arbitrarily oriented 8-corner boxes (via 3D convex hull
+  orthogonal-triple search) in addition to axis-aligned boxes.
+- **Manifold off-origin `minkowskiSum` bug fix & additive faceting bounds (`packages/geometry/src/kernel.ts`, `faceting.ts`):**
+  Caught via exact-vs-Manifold cross-checking: `manifold-3d`'s `minkowskiSum` erroneously extends
+  results back to the origin when the second operand does not contain `(0, 0, 0)` (~5.5–6.1%
+  volume inflation). Fixed in `kernel.ts` by centering both operands around their bounding-box
+  centers before `minkowskiSum` and translating back by `ca + cb`. Separated `minkowski` from
+  `hull` in `faceting.ts` so operand sag tolerances sum additively rather than taking `max`.
+  No document schema bump.
+
+Verified locally: `npm run build:packages`, `npm run check:i18n`, and 90/90 Vitest across
+`tests/exact-script-lowering.test.ts` (6/6), `tests/exact-backend.test.ts` (8/8),
+`tests/mcp-exact.test.ts` (3/3), `tests/openscad-language.test.ts` (34/34), and
+`tests/code-examples.test.ts` (39/39), plus `tests/reference-parts.test.ts`.
+
 ### Centered slot (`Slot from its middle`) UI/CLI/MCP parity and 44 px coarse touch targets (P58)
 
 - **Core & MCP (`packages/core/src/sketch-edit.ts`, `draw-commands.ts`, `command-registry.ts`, `apps/mcp/host.mjs`):**
