@@ -23,7 +23,7 @@
 // framework for feature recognition", Proc. ACM Solid Modeling 2001). No code of FreeCAD, OpenCASCADE or any
 // GPL/LGPL feature-recognition project was read. See docs/STEP-FEATURES.md.
 import {LATEST_DOCUMENT_VERSION,MAX_FACE_LOOKS,MAX_STEP_IMPORT_BODIES,edgeReferenceAt,eulerFromMatrix,exactFaceName,identityTransform,isExactFaceName,newId,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactEdgeReference,ExactProgress,FaceLook,FeatureScalar,ParameterBinding,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
+import type {CadDocument,ExactEdgeReference,ExactFaceChoice,ExactProgress,FaceLook,FeatureScalar,ParameterBinding,PlanarSketch,SolidNode,StepFeatureBody,StepFeatureOutcome,Transform,Vec3} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology,ExactFaceInfo} from '@crispcad/exact-kernel';
 import {hex,importedFaceColours,storedBody,translatedStepError} from './step-import.js';
@@ -365,6 +365,8 @@ interface Blend {
  size:number;
  /** The other chamfer distance, when it differs. */
  size2?:number;
+ /** Outward normal of the face on which `size` is measured when `size2` differs. */
+ measuredNormal?:V;
  /** The sharp edge: a point on it, its direction, and its extent along it. */
  corner:V;dir:V;s0:number;s1:number;
  /** Material added (convex edge filled) or removed (concave edge). */
@@ -434,7 +436,8 @@ function findBlend(tp:Topo,face:number):Blend|undefined{
   // Convex when the chamfer's normal points away from the sharp corner.
   const convex=dot(f.normal,sub(c,pa))>0;
   const [s0,s1]=extentAlong(tp,face,o,dir);
-  return {kind:'chamfer',face,size:Math.min(da,db),...(Math.abs(da-db)>tol?{size2:Math.max(da,db)}:{}),corner:c,dir,s0,s1,convex,points:[c,pa,pb]};
+  const asym=Math.abs(da-db)>tol;
+  return {kind:'chamfer',face,size:Math.min(da,db),...(asym?{size2:Math.max(da,db),measuredNormal:unit((da<=db?a.normal:b.normal) as V)}:{}),corner:c,dir,s0,s1,convex,points:[c,pa,pb]};
  }
  return undefined;
 }
@@ -1351,8 +1354,8 @@ function prismFeatures(build:Build,prism:Prism,name:string,color:string,tol:numb
 function blendNodes(k:ExactKernel,build:Build,source:string,blends:Blend[],name:string,color:string,hooks:StepFeatureHooks,p:(s:string)=>string,tol:number):{root:string;ids:string[];features:StepFeatureOutcome[]}{
  const groups=new Map<string,Blend[]>();
  for(const b of blends){
-  if(b.size2!==undefined)throw new Error(t`a chamfer of two different distances (${fmt(b.size)} and ${fmt(b.size2)} mm)`);
-  const key=`${b.kind}|${b.size.toFixed(5)}`;groups.set(key,[...(groups.get(key)??[]),b]);
+  const key=b.size2!==undefined?`chamfer|${b.size.toFixed(5)}|${b.size2.toFixed(5)}|${(b.measuredNormal??[0,0,0]).map(v=>Math.round(v*1e4)).join(',')}`:`${b.kind}|${b.size.toFixed(5)}`;
+  groups.set(key,[...(groups.get(key)??[]),b]);
  }
  let current=source;const ids:string[]=[],features:StepFeatureOutcome[]=[];
  let filletIndex=0,chamferIndex=0;
@@ -1360,6 +1363,7 @@ function blendNodes(k:ExactKernel,build:Build,source:string,blends:Blend[],name:
   const b0=group[0];
   const solid=hooks.lower(scratchDoc(build,current),current,true),named=k.topology(solid);
   const references:ExactEdgeReference[]=[];
+  const measuredFaces=new Set<string>();
   for(const b of group){
    // The edges of the rebuilt part on the blend's sharp edge, within its extent.
    const found=named.edges.filter(e=>{
@@ -1376,14 +1380,22 @@ function blendNodes(k:ExactKernel,build:Build,source:string,blends:Blend[],name:
     const ref=edgeReferenceAt(named as Parameters<typeof edgeReferenceAt>[0],e.index);
     if(!ref.reference)throw new Error(t`an edge of a ${b.kind} has no stable name on the rebuilt part`);
     if(!references.some(r=>JSON.stringify(r)===JSON.stringify(ref.reference)))references.push(ref.reference);
+    if(b.size2!==undefined&&b.measuredNormal){
+     const mf=e.faces.find(fi=>{const fn=named.faces[fi];return fn?.surface==='plane'&&dot(unit(fn.normal as V),b.measuredNormal!)>0.99;});
+     const fName=mf!==undefined?named.faces[mf]?.name:undefined;
+     if(!isExactFaceName(fName))throw new Error(t`a chamfer of two different distances (${fmt(b.size)} and ${fmt(b.size2)} mm)`);
+     measuredFaces.add(fName);
+    }
    }
   }
   const index=b0.kind==='fillet'?++filletIndex:++chamferIndex;
   const param=addParameter(build,p(b0.kind==='fillet'?`fillet${index}_r`:`chamfer${index}_d`),b0.size);
+  const param2=b0.size2!==undefined?addParameter(build,p(`chamfer${index}_d2`),b0.size2):undefined;
+  const measuredOn:ExactFaceChoice[]|undefined=param2?[...measuredFaces].map(face=>({face})):undefined;
   const id=newId();
-  build.nodes[id]={id,name:b0.kind==='fillet'?t`Fillet R${fmt(b0.size)}`:t`Chamfer ${fmt(b0.size)} mm`,color,transform:identityTransform(),kind:'exact-feature',featureVersion:1,source:current,operation:b0.kind,size:param,edges:{references}} as SolidNode;
+  build.nodes[id]={id,name:b0.kind==='fillet'?t`Fillet R${fmt(b0.size)}`:param2?t`Chamfer ${fmt(b0.size)} × ${fmt(b0.size2!)} mm`:t`Chamfer ${fmt(b0.size)} mm`,color,transform:identityTransform(),kind:'exact-feature',featureVersion:1,source:current,operation:b0.kind,size:param,...(param2?{distance2:param2,measuredOn}:{}),edges:{references}} as SolidNode;
   current=id;ids.push(id);
-  features.push({body:name,kind:b0.kind,label:b0.kind==='fillet'?t`R${fmt(b0.size)} mm on ${references.length} edges`:t`${fmt(b0.size)} mm on ${references.length} edges`,parameters:[param],outcome:'rebuilt'});
+  features.push({body:name,kind:b0.kind,label:b0.kind==='fillet'?t`R${fmt(b0.size)} mm on ${references.length} edges`:param2?t`${fmt(b0.size)} × ${fmt(b0.size2!)} mm on ${references.length} edges`:t`${fmt(b0.size)} mm on ${references.length} edges`,parameters:param2?[param,param2]:[param],outcome:'rebuilt'});
  }
  return {root:current,ids,features};
 }

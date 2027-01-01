@@ -47,6 +47,9 @@ export type FreecadStep=
  |{readonly kind:'thickness';readonly object:FreecadObject;readonly shape?:string;
    readonly base?:string;readonly baseShape?:string;readonly faces:readonly string[];
    readonly size:FreecadScalar;readonly reversed:boolean;readonly join?:string;readonly mode?:string;readonly problem?:string}
+ |{readonly kind:'draft';readonly object:FreecadObject;readonly shape?:string;
+   readonly base?:string;readonly baseShape?:string;readonly faces:readonly string[];
+   readonly neutralFace?:string;readonly angle:FreecadScalar;readonly reversed:boolean;readonly problem?:string}
  |{readonly kind:'other';readonly object:FreecadObject;readonly shape?:string;
    /** An additive or subtractive feature CrispCAD does not rebuild (revolution, groove, hole, loft …):
     * the tool shape FreeCAD stored for it (AddSubShape), and whether it is joined or cut. */
@@ -299,6 +302,14 @@ function featureStep(doc:FreecadDocument,object:FreecadObject,refs:ReadonlyMap<s
   return {kind:'thickness',object,shape,base:base?.object,...(baseShape?{baseShape}:{}),faces:base?.subs.filter(s=>s)??[],
    size:scalar(object,'Value',refs,'mm'),reversed:!!boolValue(object.properties.get('Reversed')),
    ...(join!==undefined?{join}:{}),...(mode!==undefined?{mode}:{})};
+ }
+ if(type==='PartDesign::Draft'){
+  const base=linkSubValue(object.properties.get('Base'));
+  const neutral=linkSubValue(object.properties.get('NeutralPlane'));
+  const baseShape=base?shapeFile(doc.byName.get(base.object)?.properties.get('Shape')):undefined;
+  const neutralFace=neutral&&neutral.object===base?.object?neutral.subs.find(s=>/^Face\d+$/.test(s)):undefined;
+  return {kind:'draft',object,shape,base:base?.object,...(baseShape?{baseShape}:{}),faces:base?.subs.filter(s=>s)??[],
+   ...(neutralFace?{neutralFace}:{}),angle:scalar(object,'Angle',refs,'deg'),reversed:!!boolValue(object.properties.get('Reversed'))};
  }
  return {kind:'other',object,shape,...tool};
 }

@@ -81,4 +81,6 @@ export const messages:Record<string,string>={
  'the rebuilt outline did not hold together with the holes':'die neu aufgebaute Kontur hielt zusammen mit den Bohrungen nicht',
  'the rebuilt part could not be built: {0}':'das neu aufgebaute Teil ließ sich nicht bauen: {0}',
  'the rebuilt part differs from the imported one (volume {0}, box {1} mm)':'das neu aufgebaute Teil weicht vom importierten ab (Volumen {0}, Quader {1} mm)',
+ 'Chamfer {0} × {1} mm':'Fase {0} × {1} mm',
+ '{0} × {1} mm on {2} edges':'{0} × {1} mm an {2} Kanten',
 };

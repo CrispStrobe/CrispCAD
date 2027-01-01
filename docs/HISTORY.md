@@ -11,6 +11,26 @@ Newest first.
 
 ## 2027-01-01
 
+### FreeCAD `PartDesign::Draft` replay, asymmetric STEP chamfer recognition & user docs (P66)
+
+- **FreeCAD `PartDesign::Draft` replay (`packages/geometry/src/freecad/plan.ts`, `packages/exact/src/freecad-import.ts`, `de-freecad-import.ts`, `tests/freecad-import.test.ts`):**
+  Parsed `PartDesign::Draft` (`Base` faces, `NeutralPlane`, `Angle`, `Reversed`), extracted a shared
+  `matchFace` helper reusing `.brep` `faceEdges`, and replayed drafts as live `exact-feature`
+  `operation: 'draft'` steps verified against FreeCAD's stored shape via `compareSolids` (falling
+  back cleanly to the stored shape if a draft uses an unsupported pull direction or geometry).
+- **STEP asymmetric two-distance chamfer recognition (`packages/exact/src/step-features.ts`, `de-step-features.ts`, `tests/step-features.test.ts`):**
+  Extended `findBlend` / `blendNodes` to detect asymmetric planar bevels (`da !== db`), group them
+  by `(size, size2, measuredNormal)` so every edge in a chamfer shares a consistent `measuredOn`
+  face reference, and rebuild them with editable `chamferN_d` and `chamferN_d2` parameters. Zero
+  schema bump.
+- **User-facing documentation (`docs/STEP-FEATURES.md`, `docs/CHANGE-EARLIER-STEP.md`, `docs/FREECAD-IMPORT.md`):**
+  Rewrote `STEP-FEATURES.md` and `CHANGE-EARLIER-STEP.md` into clean user How-To and Reference
+  guides and documented `PartDesign::Draft` replay in `FREECAD-IMPORT.md`.
+
+Verified locally: `npm run check:i18n` (8,907 German messages, 10,100 references),
+`npm run build:packages`, full `tests/freecad-import.test.ts` (24/24 passed) and
+`tests/step-features.test.ts` (12/12 passed), and markdown link checks on all updated docs.
+
 ### FreeCAD `App::Link` arrays, asymmetric chamfers, `PartDesign::Thickness` shells & user docs (P65)
 
 - **FreeCAD `App::Link` arrays (`packages/geometry/src/freecad/document.ts`, `plan.ts`):**

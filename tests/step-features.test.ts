@@ -285,4 +285,32 @@ describe('STEP to features',()=>{
   const {stdout}=await promisify(execFile)(process.execPath,['apps/cli/crispcad.mjs','import',cli,file,'--features'],{timeout:240_000});
   expect(JSON.parse(stdout)).toMatchObject({committed:true,bodies:[{outcome:'rebuilt'}]});
  },600_000);
+
+ it('recognises and rebuilds asymmetric two-distance chamfers with editable chamferN_d and chamferN_d2 parameters (P66)',async()=>{
+  const k=exact.kernel;
+  const bytes=k.scope(()=>{
+   const box=k.translate(k.box([40,30,12]),[20,15,6]);
+   const topEdges=k.topology(box).edges.filter(e=>e.curve==='line'&&e.points.every(p=>Math.abs(p[2]-12)<1e-9)).map(e=>e.index);
+   const chamfered=k.chamfer(box,1.5,{edgeIndices:topEdges},{distance2:4,reference:{faceNormal:[0,0,1]}});
+   return new TextEncoder().encode(k.exportStep(chamfered));
+  });
+  const {session,done,doc}=await read('asym-chamfer.step',bytes);
+  expect(done.bodies[0].outcome).toBe('rebuilt');
+  expect(done.bodies[0].difference!.mismatch).toBeLessThan(1e-6);
+  expect(done.features.find(f=>f.kind==='chamfer')).toMatchObject({
+   outcome:'rebuilt',
+   label:'1.5 × 4 mm on 4 edges',
+   parameters:['chamfer1_d','chamfer1_d2'],
+  });
+  expect(doc.parametric?.parameters).toMatchObject({
+   chamfer1_d:{expression:'1.5 mm',unit:'mm'},
+   chamfer1_d2:{expression:'4 mm',unit:'mm'},
+  });
+  const beforeVol=volume(doc);
+  // Changing chamfer1_d2 from 4 mm to 2 mm increases volume strictly.
+  session.setParametric({...doc.parametric!,parameters:{...doc.parametric!.parameters,chamfer1_d2:{expression:'2 mm',unit:'mm'}}});
+  const afterVol=volume(session.state.document);
+  expect(afterVol).toBeGreaterThan(beforeVol+100);
+  session.dispose();
+ },300_000);
 });

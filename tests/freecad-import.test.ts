@@ -463,5 +463,45 @@ describe('App::Link, per-face colours and datum/side-face attachments',()=>{
   expect(rel(measured(ts.state.document).get('Rounded block')!.volume,3592)).toBeLessThan(1e-9);
   expect(validateDocument(parseDocument(serializeDocument(ts.state.document))).nodes[tRoot.id]).toEqual(tRoot);
   ts.dispose();
+
+  // 3. PartDesign::Draft (5° inward taper on side faces Face1..Face4 about neutral bottom Face5).
+  const deg=5,rad=deg*Math.PI/180,dx=H*Math.tan(rad),cs=Math.cos(rad),sn=Math.sin(rad);
+  const draftBrep=writePlanarBrep([
+   {normal:[0,0,-1],loops:[[[0,0,0],[0,D,0],[W,D,0],[W,0,0]]]},
+   {normal:[0,0,1],loops:[[[dx,dx,H],[W-dx,dx,H],[W-dx,D-dx,H],[dx,D-dx,H]]]},
+   {normal:[0,-cs,sn],loops:[[[0,0,0],[W,0,0],[W-dx,dx,H],[dx,dx,H]]]},
+   {normal:[cs,0,sn],loops:[[[W,0,0],[W,D,0],[W-dx,D-dx,H],[W-dx,dx,H]]]},
+   {normal:[0,cs,sn],loops:[[[W,D,0],[0,D,0],[dx,D-dx,H],[W-dx,D-dx,H]]]},
+   {normal:[-cs,0,sn],loops:[[[0,D,0],[0,0,0],[dx,dx,H],[dx,D-dx,H]]]},
+  ]);
+  const draftBytes=patchFcstd('v1.0.2','pd-fillet-chamfer',files=>{
+   files['Draft.Shape.brp']=strToU8(draftBrep);
+   files['Body.Shape.brp']=strToU8(draftBrep);
+   let xml=strFromU8(files['Document.xml']);
+   xml=xml.replace('</Objects>','<Object type="PartDesign::Draft" name="Draft"/></Objects>');
+   xml=xml.replace(/<Link value="Fillet"\/>\s*<Link value="Chamfer"\/>/,'<Link value="Draft"/>');
+   xml=xml.replace(/(<Property name="Tip" type="App::PropertyLink">\s*<Link value=")Chamfer(")/,'$1Draft$2');
+   xml=xml.replace('</ObjectData>',`
+    <Object name="Draft"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Taper"/></Property>
+     <Property name="BaseFeature" type="App::PropertyLink"><Link value="Pad"/></Property>
+     <Property name="Base" type="App::PropertyLinkSub"><LinkSub value="Pad" count="4"><Sub value="Face1"/><Sub value="Face2"/><Sub value="Face3"/><Sub value="Face4"/></LinkSub></Property>
+     <Property name="NeutralPlane" type="App::PropertyLinkSub"><LinkSub value="Pad" count="1"><Sub value="Face5"/></LinkSub></Property>
+     <Property name="Angle" type="App::PropertyAngle"><Float value="5"/></Property>
+     <Property name="Reversed" type="App::PropertyBool"><Bool value="false"/></Property>
+     <Property name="Shape" type="Part::PropertyPartShape"><Part file="Draft.Shape.brp"/></Property>
+    </Properties></Object>
+   </ObjectData>`);
+   files['Document.xml']=strToU8(xml);
+  });
+  const ds=createCadSession(undefined,{kernels});
+  const dd=await runFreecadImport(ds,host,{name:'draft.FCStd',bytes:draftBytes});
+  expect(steps(dd.output)).toEqual([expect.stringMatching(/Pad: replayed/),expect.stringMatching(/Taper: replayed/)]);
+  const [dRoot]=roots(ds.state.document);
+  expect(dRoot).toMatchObject({kind:'exact-feature',operation:'draft',size:5,neutral:{face:expect.any(String)}});
+  const expectedDraftVol=(H/6)*(W*D+4*(W-dx)*(D-dx)+(W-2*dx)*(D-2*dx));
+  expect(rel(measured(ds.state.document).get('Rounded block')!.volume,expectedDraftVol)).toBeLessThan(1e-9);
+  expect(validateDocument(parseDocument(serializeDocument(ds.state.document))).nodes[dRoot.id]).toEqual(dRoot);
+  ds.dispose();
  },300_000);
 });

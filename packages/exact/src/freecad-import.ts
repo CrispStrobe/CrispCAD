@@ -9,10 +9,10 @@
 //
 // Original CrispCAD code under BSD-3-Clause (2026-12-15); FreeCAD (LGPL) source was not read. See
 // docs/FREECAD-IMPORT.md.
-import {LATEST_DOCUMENT_VERSION,MAX_EXACT_OPEN_FACES,MAX_FACE_LOOKS,MAX_INSTANCES,MAX_STEP_IMPORT_BODIES,bodyAlone,edgeReferenceAt,eulerFromMatrix,exactFaceName,identityTransform,isExactFaceName,newId,sha256HexSync,t} from '@brickwright/cad-core';
-import type {CadDocument,ExactFaceChoice,ExactFeature,ExactProgress,FaceLook,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
+import {LATEST_DOCUMENT_VERSION,MAX_EXACT_FEATURE_FACES,MAX_EXACT_OPEN_FACES,MAX_FACE_LOOKS,MAX_INSTANCES,MAX_STEP_IMPORT_BODIES,bodyAlone,edgeReferenceAt,eulerFromMatrix,exactFaceName,identityTransform,isExactFaceName,newId,sha256HexSync,t} from '@brickwright/cad-core';
+import type {CadDocument,ExactFaceChoice,ExactFeature,ExactNeutralPlane,ExactProgress,FaceLook,FreecadStepOutcome,FeatureScalar,PlanarSketch,SolidNode,Transform,Vec3} from '@brickwright/cad-core';
 import {FREECAD_LIMITS_DESKTOP,FreecadError,BrepFormatError,IDENTITY_PLACEMENT,composePlacements,invertPlacement,planFreecadImport,readBrepTopology,readFreecadDocument,rotateVector,sketchIslands} from '@brickwright/cad-geometry';
-import type {BrepEdge,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
+import type {BrepEdge,BrepTopology,FreecadBody,FreecadLimits,FreecadPlacement,FreecadPrimitive,FreecadScalar,FreecadStep,FreecadTool,SketchLoop} from '@brickwright/cad-geometry';
 import {ExactKernelError} from '@crispcad/exact-kernel';
 import type {ExactKernel,ExactSolid,ExactTopology} from '@crispcad/exact-kernel';
 import {readStoredBody,storedBody} from './step-import.js';
@@ -469,7 +469,7 @@ function replayBody(k:BrepKernel,body:FreecadBody,name:string,color:string,hooks
   let attempt:Attempt;
   if(step.kind==='other')attempt={ok:false,reason:t`CrispCAD does not replay ${step.object.type.replace(/^PartDesign::/,'')} features yet`};
   else if('problem' in step&&step.problem)attempt={ok:false,reason:step.problem};
-  else attempt=step.kind==='fillet'||step.kind==='chamfer'?tryEdgeFeature(k,step as EdgeStep,state,scratch,hooks,stored,color,file):step.kind==='thickness'?tryThicknessFeature(k,step,state,scratch,hooks,stored,color,file):tryExtrusion(k,step as ExtrusionStep,state,scratch,hooks,stored,color);
+  else attempt=step.kind==='fillet'||step.kind==='chamfer'?tryEdgeFeature(k,step as EdgeStep,state,scratch,hooks,stored,color,file):step.kind==='thickness'?tryThicknessFeature(k,step,state,scratch,hooks,stored,color,file):step.kind==='draft'?tryDraftFeature(k,step,state,scratch,hooks,stored,color,file):tryExtrusion(k,step as ExtrusionStep,state,scratch,hooks,stored,color);
   let outcome:FreecadStepReport['outcome']='replayed';
   const tool='tool' in step?step.tool:undefined;
   if(!attempt.ok&&tool){
@@ -649,6 +649,26 @@ function tryEdgeFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'fillet'|'c
  return last??{ok:false,reason:t`the replayed ${step.kind} differs from the stored shape`};
 }
 
+function matchFace(named:ExactTopology,topology:BrepTopology,faceName:string,span:number):{face:string}|string{
+ const m=/^Face(\d+)$/.exec(faceName);
+ if(!m)return t`it names ${faceName}, not a face`;
+ const edgeNums=topology.faceEdges[Number(m[1])-1];
+ if(!edgeNums?.length)return t`${faceName} does not exist on the stored shape of the feature before it`;
+ let common:number[]|undefined;
+ for(const eNum of edgeNums){
+  const edge=topology.edges[eNum-1];
+  if(!edge||edge.degenerated)continue;
+  const eIdx=matchEdge(named,edge,span);
+  if(typeof eIdx==='string')return eIdx;
+  const inc=[...named.edges[eIdx].faces];
+  common=common?common.filter(f=>inc.includes(f)):inc;
+ }
+ if(!common||common.length!==1)return t`${faceName} has no unique counterpart on the replayed body`;
+ const fName=named.faces[common[0]]?.name;
+ if(!isExactFaceName(fName))return t`${faceName} has no stable name on the replayed body`;
+ return {face:fName};
+}
+
 function tryThicknessFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'thickness'}>,state:Replay,scratch:()=>CadDocument,hooks:FreecadImportHooks,stored:ExactSolid,color:string,file:(name:string)=>Uint8Array|undefined):Attempt{
  if(!state.current)return {ok:false,reason:t('a thickness without a body before it')};
  if(step.mode!==undefined&&!/^(0|Skin)$/i.test(step.mode))return {ok:false,reason:t`CrispCAD replays Skin thickness only (this one: ${step.mode})`};
@@ -665,23 +685,9 @@ function tryThicknessFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'thick
   catch(error){if(isFatal(error))throw error;return {ok:false,reason:t`the kernel could not build the body before it: ${errorText(error)}`};}
   const box=k.bbox(solid),span=Math.max(1,...[0,1,2].map(i=>Math.max(Math.abs(box.min[i]),Math.abs(box.max[i]))));
   for(const faceName of step.faces){
-   const m=/^Face(\d+)$/.exec(faceName);
-   if(!m)return {ok:false,reason:t`it names ${faceName}, not a face`};
-   const edgeNums=topology.faceEdges[Number(m[1])-1];
-   if(!edgeNums?.length)return {ok:false,reason:t`${faceName} does not exist on the stored shape of the feature before it`};
-   let common:number[]|undefined;
-   for(const eNum of edgeNums){
-    const edge=topology.edges[eNum-1];
-    if(!edge||edge.degenerated)continue;
-    const eIdx=matchEdge(named,edge,span);
-    if(typeof eIdx==='string')return {ok:false,reason:eIdx};
-    const inc=[...named.edges[eIdx].faces];
-    common=common?common.filter(f=>inc.includes(f)):inc;
-   }
-   if(!common||common.length!==1)return {ok:false,reason:t`${faceName} has no unique counterpart on the replayed body`};
-   const fName=named.faces[common[0]]?.name;
-   if(!isExactFaceName(fName))return {ok:false,reason:t`${faceName} has no stable name on the replayed body`};
-   openFaces.push({face:fName});
+   const matched=matchFace(named,topology,faceName,span);
+   if(typeof matched==='string')return {ok:false,reason:matched};
+   openFaces.push(matched);
   }
  }
  const corners:'round'|'sharp'|undefined=step.join===undefined?undefined:/^(0|Arc)$/i.test(step.join)?'round':/^(2|Intersection)$/i.test(step.join)?'sharp':undefined;
@@ -706,4 +712,61 @@ function tryThicknessFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'thick
   }
  }
  return last??{ok:false,reason:t('the replayed thickness differs from the stored shape')};
+}
+
+function tryDraftFeature(k:ExactKernel,step:Extract<FreecadStep,{kind:'draft'}>,state:Replay,scratch:()=>CadDocument,hooks:FreecadImportHooks,stored:ExactSolid,color:string,file:(name:string)=>Uint8Array|undefined):Attempt{
+ if(!state.current)return {ok:false,reason:t('a draft without a body before it')};
+ if(!step.faces.length)return {ok:false,reason:t('it names no faces')};
+ if(step.faces.length>MAX_EXACT_FEATURE_FACES)return {ok:false,reason:t`it drafts ${step.faces.length} faces (at most ${MAX_EXACT_FEATURE_FACES} are supported)`};
+ if(!(Math.abs(step.angle.value)>0&&Math.abs(step.angle.value)<89))return {ok:false,reason:t`its draft angle is ${fmt(step.angle.value)}°`};
+ const baseFile=step.baseShape?file(step.baseShape):undefined;
+ if(!baseFile)return {ok:false,reason:t('the shape of the feature it drafts is not stored')};
+ let topology;
+ try{topology=readBrepTopology(baseFile);}catch(error){if(error instanceof BrepFormatError)return {ok:false,reason:error.message};throw error;}
+ let solid:ExactSolid,named:ExactTopology;
+ try{solid=hooks.lower(scratch(),state.current,true);named=k.topology(solid);}
+ catch(error){if(isFatal(error))throw error;return {ok:false,reason:t`the kernel could not build the body before it: ${errorText(error)}`};}
+ const box=k.bbox(solid),span=Math.max(1,...[0,1,2].map(i=>Math.max(Math.abs(box.min[i]),Math.abs(box.max[i]))));
+ const faces:ExactFaceChoice[]=[];
+ const draftedNames=new Set<string>();
+ for(const faceName of step.faces){
+  const matched=matchFace(named,topology,faceName,span);
+  if(typeof matched==='string')return {ok:false,reason:matched};
+  faces.push(matched);draftedNames.add(matched.face);
+ }
+ const neutrals:ExactNeutralPlane[]=[];
+ if(step.neutralFace){
+  const matched=matchFace(named,topology,step.neutralFace,span);
+  if(typeof matched==='string')return {ok:false,reason:matched};
+  neutrals.push(matched);
+ }else{
+  for(const f of named.faces){
+   if(f.surface==='plane'&&isExactFaceName(f.name)&&!draftedNames.has(f.name))neutrals.push({face:f.name});
+  }
+ }
+ if(!neutrals.length)return {ok:false,reason:t('no neutral plane face was found on the replayed body')};
+ const unbound=step.angle.unbound?[step.angle.unbound]:[];
+ const signs=step.reversed?[-1,1]:[1,-1];
+ let last:Attempt|undefined;
+ for(const neutral of neutrals){
+  for(const sign of signs){
+   const size=(sign>0?(step.angle.expression??step.angle.value):(step.angle.expression?`-(${step.angle.expression})`:-step.angle.value)) as FeatureScalar;
+   const id=newId();
+   const node={id,name:step.object.label,color,transform:identityTransform(),kind:'exact-feature',featureVersion:1,source:state.current,operation:'draft',size,faces,neutral} as SolidNode;
+   const next:Replay={...state,nodes:{...state.nodes,[id]:node},current:id,features:[...state.features,id],unbound:[...state.unbound,...unbound]};
+   const before={nodes:state.nodes,current:state.current};
+   try{
+    Object.assign(state,{nodes:next.nodes,current:id});
+    let built:ExactSolid;
+    try{built=hooks.lower(scratch(),id,false);}finally{Object.assign(state,before);}
+    const compared=compareSolids(k,built,stored),difference={volume:compared.volume,box:compared.box,mismatch:compared.mismatch};
+    if(compared.same)return {ok:true,state:next,difference};
+    last={ok:false,reason:t('the replayed draft differs from the stored shape'),difference:last&&!last.ok&&last.difference&&last.difference.volume<difference.volume?last.difference:difference};
+   }catch(error){
+    if(isFatal(error))throw error;
+    last={ok:false,reason:t`the kernel could not build the replayed draft: ${errorText(error)}`};
+   }
+  }
+ }
+ return last??{ok:false,reason:t('the replayed draft differs from the stored shape')};
 }

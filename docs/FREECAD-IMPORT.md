@@ -44,7 +44,8 @@ When importing a `PartDesign::Body`, CrispCAD walks the feature chain from the f
 | **Fillet** | Editable exact B-rep fillet on FreeCAD's named edges (or all edges). |
 | **Chamfer** | Editable exact B-rep chamfer — **equal distance**, **two distances**, and **distance and angle** — on FreeCAD's named edges. |
 | **Thickness (Shell)** | Editable exact B-rep shell (inward or outward, arc or sharp intersection corners) with FreeCAD's named open faces. |
-| **Other features** *(Revolution, Groove, Hole, Patterns, Mirror, Loft, Pipe, Draft, …)* | Kept exact using FreeCAD's stored tool shape (`AddSubShape`) or exact Boolean delta so earlier replayed steps stay editable wherever possible; otherwise falls back cleanly to FreeCAD's stored B-rep shape. |
+| **Draft** | Editable exact B-rep draft (`operation: 'draft'`) on FreeCAD's named faces with neutral plane and draft angle (including parameter expressions). |
+| **Other features** *(Revolution, Groove, Hole, Patterns, Mirror, Loft, Pipe, …)* | Kept exact using FreeCAD's stored tool shape (`AddSubShape`) or exact Boolean delta so earlier replayed steps stay editable wherever possible; otherwise falls back cleanly to FreeCAD's stored B-rep shape. |
 
 ---
 
