@@ -6,9 +6,9 @@
 import {MAX_STEP_IMPORT_BODIES,eulerFromMatrix,t} from '@brickwright/cad-core';
 import type {ExactProgress} from '@brickwright/cad-core';
 import {ExactKernelError} from '@crispcad/exact-kernel';
-import type {ExactKernel} from '@crispcad/exact-kernel';
+import type {ExactKernel,ExactSolid} from '@crispcad/exact-kernel';
 import {IgesError} from './iges/errors.js';
-import {igesToStep} from './iges/translate.js';
+import {igesToStep,type IgesCsgNode} from './iges/translate.js';
 import {storedBody} from './step-import.js';
 import type {ExactStepImport,ImportedExactBody} from './step-import.js';
 
@@ -46,21 +46,39 @@ export function importIgesBodies(k:ExactKernel,bytes:Uint8Array,file:string,prog
   if(error instanceof IgesError)throw new ExactKernelError(error.code,error.message,{cause:error});
   throw error;
  }
- const uniqueNames=translation.bodies.filter(b=>!b.copyOf).map(b=>b.name);
+ const csgLeaves=new Set<number>();
+ const stepNames:string[]=new Array(translation.stepBodyCount).fill(file);
+ for(const b of translation.bodies){
+  if(b.csg){
+   const markLeaves=(n:IgesCsgNode)=>{if(n.kind==='leaf'){csgLeaves.add(n.stepIndex);stepNames[n.stepIndex]=b.name;}else{markLeaves(n.left);markLeaves(n.right);}};
+   markLeaves(b.csg);
+  }
+ }
+ const directIndices:number[]=[];
+ for(let idx=0;idx<translation.stepBodyCount;idx++)if(!csgLeaves.has(idx))directIndices.push(idx);
+ let nameCursor=0;
+ for(const b of translation.bodies)if(!b.copyOf&&!b.csg)stepNames[directIndices[nameCursor++]]=b.name;
  let read:ReturnType<ExactKernel['importStepBodies']>;
- try{read=k.importStepBodies(translation.step,{maxBodies:MAX_STEP_IMPORT_BODIES});}
- catch(error){throw translatedKernelError(error,uniqueNames);}
- if(read.bodies.length!==uniqueNames.length)
-  throw new ExactKernelError('kernel-failure',t`The exact kernel built ${read.bodies.length} solids from the IGES file's ${uniqueNames.length}, so nothing was imported.`);
+ try{read=k.importStepBodies(translation.step,{maxBodies:Math.max(MAX_STEP_IMPORT_BODIES,translation.stepBodyCount)});}
+ catch(error){throw translatedKernelError(error,stepNames);}
+ if(read.bodies.length!==translation.stepBodyCount)
+  throw new ExactKernelError('kernel-failure',t`The exact kernel built ${read.bodies.length} solids from the IGES file's ${translation.stepBodyCount}, so nothing was imported.`);
+ const evalCsg=(node:IgesCsgNode,bodyName:string):ExactSolid=>{
+  if(node.kind==='leaf')return read.bodies[node.stepIndex].solid;
+  const left=evalCsg(node.left,bodyName),right=evalCsg(node.right,bodyName);
+  try{
+   return node.op==='union'?k.union(left,right):node.op==='intersect'?k.intersect(left,right):k.subtract(left,right);
+  }catch(error){throw translatedKernelError(error,[bodyName]);}
+ };
  const total=translation.bodies.length;
- let stepIndex=0;
+ let directCursor=0;
  const bodies=translation.bodies.map((entry,i):ImportedExactBody=>{
   progress?.({phase:'body',done:i,total});
   if(entry.copyOf){
    const {source,affine}=entry.copyOf,m=affine.m;
    return {name:entry.name,occurrence:null,color:entry.color,copyOf:{source,transform:{position:[affine.t[0],affine.t[1],affine.t[2]],rotation:eulerFromMatrix([m[0],m[1],m[2],m[3],m[4],m[5],m[6],m[7],m[8]]),scale:[1,1,1]}}};
   }
-  const {solid}=read.bodies[stepIndex++];
+  const solid=entry.csg?evalCsg(entry.csg,entry.name):read.bodies[directIndices[directCursor++]].solid;
   const volume=k.volume(solid),area=k.area(solid);
   if(!(volume>0)||!(area>0))throw new ExactKernelError('kernel-failure',t`The IGES file's solid ${entry.name} reads inside out (volume ${volume}, area ${area}), so nothing was imported.`);
   return {name:entry.name,occurrence:null,color:entry.color,body:storedBody(k,solid,entry.name)};

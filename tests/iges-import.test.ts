@@ -188,12 +188,13 @@ describe('the report and the refusals',()=>{
   await refused('wireframe.igs',fixture('wireframe.igs'),/holds no solid and no surfaces that close into one \(it holds 2 × 110\)/);
   // conic-boundary.igs now parses entity 104 (ellipse), failing only because 1 plane does not close a solid.
   await refused('conic-boundary.igs',fixture('conic-boundary.igs'),/1 of the file's 1 surfaces do not close into a solid/);
+  // Constant-distance offset curves (130 flag 1) are now supported; variable-distance (flag 2) is refused.
   const offsetCurve=writeIgesFixture({name:'offset-curve.igs',entities:[
    {type:110,params:[0,0,0,10,0,0]},
-   {type:130,params:[1,1,0,0,1,0,0,0,0,0,0,0,0,0,0,1]},
+   {type:130,params:[1,2,0,0,1,0,0,0,0,0,0,1]},
    {type:108,form:1,params:[0,0,1,0,3,0,0,0,1]},
   ]});
-  await refused('offset-curve.igs',encode(offsetCurve),/entity 130 \(offset curve\) at directory entry 3: this curve type is not supported/);
+  await refused('offset-curve.igs',encode(offsetCurve),/entity 130 \(offset curve\) at directory entry 3: only constant-distance offset curves/);
   await refused('cut.igs',encode(box.slice(0,box.length>>1)),/incomplete: it has no Terminate section/);
   await refused('short.igs',encode(box.split('\n').filter(l=>l[72]!=='P'||Number(l.slice(73))<20).join('\n')),/incomplete: its Terminate section counts \d+ P records but the file has 19/);
   await refused('notes.igs',encode('solid cube\nendsolid cube\n'),/not an IGES file/);
@@ -593,6 +594,106 @@ describe('the report and the refusals',()=>{
   expect(asm[1].kind==='instance'?asm[1].transform.position:[0,0,0]).toEqual([25,0,5]);
   expect(asm[2].kind).toBe('exact-body');
   expect(rel(asm[2].kind==='exact-body'?asm[2].measures.volume:0,192*Math.PI)).toBeLessThan(1e-8);
+ },120_000);
+ it('imports ellipsoids (168), offset curves (130), and CSG boolean trees (180) (P63)',async()=>{
+  const enc=(s:string)=>new TextEncoder().encode(s);
+  const nref=(n:number)=>-(2*n-1);
+  const importOne=async(name:string,entities:{type:number;form?:number;params:(number|string|ReturnType<typeof ref>)[];status?:[number,number,number,number];transform?:number}[])=>{
+   const s=createCadSession(undefined,{kernels});
+   await runIgesImport(s,host,{name,bytes:enc(writeIgesFixture({entities}))});
+   const roots=s.state.document.roots.map(id=>s.state.document.nodes[id]);
+   s.dispose();
+   return roots;
+  };
+  const expectVol=(roots:Awaited<ReturnType<typeof importOne>>,vol:number,area?:number)=>{
+   expect(roots).toHaveLength(1);
+   const n=roots[0];
+   expect(n.kind).toBe('exact-body');
+   expect(rel(n.kind==='exact-body'?n.measures.volume:0,vol)).toBeLessThan(1e-8);
+   if(area!==undefined)expect(rel(n.kind==='exact-body'?n.measures.area:0,area)).toBeLessThan(1e-8);
+   return n;
+  };
+
+  // 1. 168 Ellipsoid: semi-axes (10, 6, 4) at (2,-1,3) rotated X=(0,1,0), Z=(0,0,1)
+  const ell=expectVol(await importOne('ellipsoid-168.igs',[{type:168,params:[10,6,4, 2,-1,3, 0,1,0, 0,0,1]}]),(4/3)*Math.PI*240);
+  if(ell.kind==='exact-body'){
+   expect(ell.measures.min[0]).toBeCloseTo(-4,5);expect(ell.measures.max[0]).toBeCloseTo(8,5);
+   expect(ell.measures.min[1]).toBeCloseTo(-11,5);expect(ell.measures.max[1]).toBeCloseTo(9,5);
+   expect(ell.measures.min[2]).toBeCloseTo(-1,5);expect(ell.measures.max[2]).toBeCloseTo(7,5);
+  }
+  // 168 with non-uniform 124 scaling (5, 3, 2) of unit ellipsoid -> volume 40*pi
+  expectVol(await importOne('ellipsoid-scaled-168.igs',[
+   {type:124,params:[5,0,0,0, 0,3,0,0, 0,0,2,0],status:[0,1,0,0]},
+   {type:168,params:[1,1,1],transform:1},
+  ]),(4/3)*Math.PI*30);
+
+  // 2. 130 Offset Curve: circle R=6 offset outward (-2 -> R=8) and inward (+2 -> R=4), extruded L=10
+  expectVol(await importOne('offset-circ-out-130.igs',[
+   {type:100,params:[0, 0,0, 6,0, 6,0],status:[0,1,0,0]},
+   {type:130,params:[ref(1),1,0,0,0, -2,0,0,0, 0,0,1],status:[0,1,0,0]},
+   {type:164,params:[ref(2),10, 0,0,1]},
+  ]),640*Math.PI,288*Math.PI);
+  expectVol(await importOne('offset-circ-in-130.igs',[
+   {type:100,params:[0, 0,0, 6,0, 6,0],status:[0,1,0,0]},
+   {type:130,params:[ref(1),1,0,0,0, 2,0,0,0, 0,0,1],status:[0,1,0,0]},
+   {type:164,params:[ref(2),10, 0,0,1]},
+  ]),160*Math.PI,112*Math.PI);
+  // 130 mitered polygon offset: CCW 10x6 rectangle offset outward by -2 -> 14x10 extruded L=5
+  expectVol(await importOne('offset-rect-130.igs',[
+   {type:106,form:63,params:[1,4,0, 0,0, 10,0, 10,6, 0,6],status:[0,1,0,0]},
+   {type:130,params:[ref(1),1,0,0,0, -2,0,0,0, 0,0,1],status:[0,1,0,0]},
+   {type:164,params:[ref(2),5, 0,0,1]},
+  ]),700,520);
+  // 130 flag 2 refused cleanly
+  const badOff=createCadSession(undefined,{kernels});
+  await expect(runIgesImport(badOff,host,{name:'offset-flag2.igs',bytes:enc(writeIgesFixture({entities:[
+   {type:100,params:[0, 0,0, 6,0, 6,0],status:[0,1,0,0]},
+   {type:130,params:[ref(1),2,0,0,1, 1,0,2,1, 0,0,1],status:[0,1,0,0]},
+   {type:164,params:[ref(2),5, 0,0,1]},
+  ]}))})).rejects.toThrow(/constant-distance offset curves/);
+  badOff.dispose();
+
+  // 3. 180 CSG Boolean Trees: difference (box - cylinder), intersection (box & box), compound (box1 U box2) - cyl
+  expectVol(await importOne('csg-diff-180.igs',[
+   {type:150,params:[20,20,10, -10,-10,0],status:[0,1,0,0]},
+   {type:154,params:[20,5, 0,0,-5, 0,0,1],status:[0,1,0,0]},
+   {type:180,params:[3, nref(1),nref(2),3]},
+  ]),4000-250*Math.PI,1600+50*Math.PI);
+
+  expectVol(await importOne('csg-inter-180.igs',[
+   {type:150,params:[10,10,10, 0,0,0],status:[0,1,0,0]},
+   {type:150,params:[10,10,10, 4,2,0],status:[0,1,0,0]},
+   {type:180,params:[3, nref(1),nref(2),2]},
+  ]),480,376);
+
+  expectVol(await importOne('csg-compound-180.igs',[
+   {type:150,params:[10,10,10, 0,0,0],status:[0,1,0,0]},
+   {type:150,params:[10,10,10, 5,0,0],status:[0,1,0,0]},
+   {type:154,params:[14,2, 7.5,5,-2, 0,0,1],status:[0,1,0,0]},
+   {type:180,params:[5, nref(1),nref(2),1, nref(3),3]},
+  ]),1500-40*Math.PI);
+
+  // 4. 180 placed twice in a 184 Solid Assembly -> 1 exact-body + 1 linked instance
+  const csgAsm=await importOne('csg-asm-180-184.igs',[
+   {type:150,params:[10,10,10, 0,0,0],status:[0,1,0,0]},
+   {type:154,params:[14,2, 5,5,-2, 0,0,1],status:[0,1,0,0]},
+   {type:180,params:[3, nref(1),nref(2),3],status:[0,1,0,0]},
+   {type:124,params:[1,0,0,30, 0,1,0,0, 0,0,1,0],status:[0,1,0,0]},
+   {type:184,params:[2, ref(3),ref(3), 0,ref(4)]},
+  ]);
+  expect(csgAsm).toHaveLength(2);
+  expect(csgAsm[0].kind).toBe('exact-body');
+  expect(rel(csgAsm[0].kind==='exact-body'?csgAsm[0].measures.volume:0,1000-40*Math.PI)).toBeLessThan(1e-8);
+  expect(csgAsm[1].kind).toBe('instance');
+  expect(csgAsm[1].kind==='instance'?csgAsm[1].transform.position:[0,0,0]).toEqual([30,0,0]);
+
+  // 5. Malformed 180 RPN expression refused cleanly
+  const badCsg=createCadSession(undefined,{kernels});
+  await expect(runIgesImport(badCsg,host,{name:'bad-180.igs',bytes:enc(writeIgesFixture({entities:[
+   {type:150,params:[10,10,10],status:[0,1,0,0]},
+   {type:180,params:[2, nref(1),3]},
+  ]}))})).rejects.toThrow(/invalid boolean expression/);
+  badCsg.dispose();
  },120_000);
 });
 

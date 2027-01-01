@@ -38,7 +38,9 @@ SHA-256 `94527f4a0faadbd9f03b24599442dae61d0f400f69d82ee2a1fa6b57a70a8743`.
   vertices (514, 510, 508, 504, 502), void shells included; closed shells (514 form 1) on their own;
   CSG primitive solids — block (150), right angular wedge (152), right circular cylinder (154),
   right circular cone frustum (156), sphere (158), torus (160), solid of revolution (162, full or
-  partial), and solid of linear extrusion (164); and solid assemblies (184, with per-child 124
+  partial), solid of linear extrusion (164), and ellipsoid (168, exact rational NURBS); CSG boolean
+  trees (180: postfix union, intersection and difference over primitives, B-reps, nested trees and
+  solid instances, evaluated on the exact kernel); and solid assemblies (184, with per-child 124
   transforms and linked instance deduplication). Logical grouping (subordinate status 02) leaves
   geometry eligible for import.
 - **Surfaces** stitched along shared edges into closed shells: trimmed surfaces (144 with curves
@@ -48,10 +50,11 @@ SHA-256 `94527f4a0faadbd9f03b24599442dae61d0f400f69d82ee2a1fa6b57a70a8743`.
   may also lie on unbounded planes (108), analytic surfaces 190–198 (plane, cylinder, cone, sphere,
   torus), and offset surfaces (140) of analytic planes, cylinders, cones, spheres, and tori.
 - **Curves** bounding faces: lines (110), circular arcs (100), conic arcs (104), composite curves
-  (102), polylines (copious data 106 forms 11–13 and 63), parametric spline curves (112) and
-  rational B-spline curves (126). A trimming curve given only in parameter space is supported for
-  any 2D curve on a plane surface (190) and for straight iso-parameter lines on B-spline or
-  analytic surfaces (192–198).
+  (102), polylines (copious data 106 forms 11–13 and 63), parametric spline curves (112), rational
+  B-spline curves (126), and constant-distance offset curves (130 flag 1) of coplanar lines,
+  circular arcs, and composites/polylines. A trimming curve given only in parameter space is
+  supported for any 2D curve on a plane surface (190) and for straight iso-parameter lines on
+  B-spline or analytic surfaces (192–198).
 
 Surfaces are written as the STEP surface they are: surfaces of revolution as planes, cylinders,
 cones, spheres or tori where they are one, else `SURFACE_OF_REVOLUTION`; tabulated cylinders as
@@ -70,8 +73,8 @@ to lie on its surface.
 - Refused as a whole (nothing is imported; the message names the entity and directory entry):
   text that is not IGES, malformed or cut short; no closed solid; surfaces that do not close into
   a solid (open sheets: the exact kernel stores closed solids only); geometry it cannot carry over
-  exactly (offset curves 130, non-analytic offset surfaces 140, CSG boolean trees 180, composite
-  generatrices on trimmed faces); a boundary off its surface; and the limits below.
+  exactly (variable-distance or non-planar/spline offset curves 130, non-analytic offset surfaces
+  140, composite generatrices on trimmed faces); a boundary off its surface; and the limits below.
 - Left out and listed in the import's output, by entity type and directory entry: wireframe
   curves and points not used by a solid, annotation and structure (2xx, 3xx, 4xx), hidden (blanked)
   and construction geometry, unbounded surfaces on their own, open shells, subfigure definitions

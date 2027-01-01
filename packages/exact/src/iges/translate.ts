@@ -87,11 +87,18 @@ interface RawLoop {segs:Seg[];outer:boolean}
 interface RawFace {surface:Surface;loops:RawLoop[];source:IgesEntity;color:number;
  /** From a B-rep (186/514): the file's own face orientation (true: outward along the surface normal). */
  outward?:boolean}
-interface Pending {faces:RawFace[];voids:RawFace[][];source:IgesEntity;name:string;color:number;subfig?:{key:string;affine:Affine}}
+export type IgesCsgNode=
+ |{readonly kind:'leaf';readonly stepIndex:number}
+ |{readonly kind:'boolean';readonly op:'union'|'intersect'|'subtract';readonly left:IgesCsgNode;readonly right:IgesCsgNode};
+type PendingCsg=
+ |{readonly kind:'leaf';readonly faces:RawFace[];readonly voids:RawFace[][];readonly source:IgesEntity}
+ |{readonly kind:'boolean';readonly op:'union'|'intersect'|'subtract';readonly left:PendingCsg;readonly right:PendingCsg};
+interface Pending {faces:RawFace[];voids:RawFace[][];csg?:PendingCsg;source:IgesEntity;name:string;color:number;subfig?:{key:string;affine:Affine}}
 
 export interface IgesTranslation {
  readonly step:string;
- readonly bodies:readonly {name:string;color:string|null;faces:number;copyOf?:{source:number;affine:Affine}}[];
+ readonly stepBodyCount:number;
+ readonly bodies:readonly {name:string;color:string|null;faces:number;csg?:IgesCsgNode;copyOf?:{source:number;affine:Affine}}[];
  /** What was read, built and left out (translated lines). */
  readonly report:readonly string[];
 }
@@ -204,6 +211,53 @@ class Translator{
     const out:Seg[]=[];
     for(let i=0;i+1<pts.length;i++)if(dist(pts[i],pts[i+1])>0)out.push({curve:{kind:'line',p:apply(a,pts[i]),q:apply(a,pts[i+1])},reversed:false});
     return out;
+   }
+   case 130:{
+    const flag=this.int(e,p,1,1);
+    if(flag!==1)this.unsupported(e,t('only constant-distance offset curves (flag 1) are supported.'));
+    const d1=this.num(e,p,5,0);
+    const v=unit([this.num(e,p,9,0),this.num(e,p,10,0),this.num(e,p,11,1)]);
+    if(!(len(v)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const baseSegs=this.curve(this.ref(e,p,0),IDENTITY,depth+1);
+    if(!baseSegs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
+    const fwd=baseSegs.map(s=>s.reversed?reversedCurve(s.curve):s.curve);
+    const off:Curve[]=fwd.map(c=>{
+     if(c.kind==='line'){
+      const dir=unit(sub(c.q,c.p)),perp=cross(v,dir),pl=len(perp);
+      if(!(pl>1e-9))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+      const shift=mul(perp,d1/pl);
+      return {kind:'line',p:add(c.p,shift),q:add(c.q,shift)};
+     }
+     if(c.kind==='circle'){
+      const align=dot(v,c.n);
+      if(Math.abs(align)<1-1e-6)this.unsupported(e,t('offset curves are supported for coplanar lines and circular arcs only.'));
+      const newR=c.r+(align>=0?-1:1)*d1;
+      if(!(newR>1e-9*Math.max(1,c.r)))throw new IgesError(t`The IGES file is malformed: ${describe(e)} offsets the curve to a non-positive radius.`);
+      return {...c,r:newR};
+     }
+     return this.unsupported(e,t('offset curves are supported for coplanar lines and circular arcs only.'));
+    });
+    if(off.length>1){
+     const [rFirst]=curveRange(fwd[0]),[,rLast]=curveRange(fwd[fwd.length-1]);
+     const pFirst=curvePoint(fwd[0],rFirst),pLast=curvePoint(fwd[fwd.length-1],rLast);
+     const closed=dist(pFirst,pLast)<=1e-6*Math.max(1,len(pFirst));
+     const count=closed?off.length:off.length-1;
+     for(let i=0;i<count;i++){
+      const c1=off[i],c2=off[(i+1)%off.length];
+      const [,e1]=curveRange(c1),[s2]=curveRange(c2);
+      if(dist(curvePoint(c1,e1),curvePoint(c2,s2))<=1e-7*Math.max(1,Math.abs(d1)))continue;
+      if(c1.kind==='line'&&c2.kind==='line'){
+       const dv1=sub(c1.q,c1.p),dv2=sub(c2.q,c2.p),dp=sub(c2.p,c1.p);
+       const denom=dot(cross(dv1,dv2),v);
+       if(Math.abs(denom)>1e-10*len(dv1)*len(dv2)){
+        const miter=add(c1.p,mul(dv1,dot(cross(dp,dv2),v)/denom));
+        off[i]={kind:'line',p:c1.p,q:miter};
+        off[(i+1)%off.length]={kind:'line',p:miter,q:c2.q};
+       }
+      }
+     }
+    }
+    return off.map(c=>({curve:transformCurve(c,a),reversed:false}));
    }
    case 142:{
     // Curve on a surface: its model-space curve.
@@ -817,6 +871,21 @@ class Translator{
     }
     return out;
    }
+   case 168:{
+    const lx=this.num(e,p,0),ly=this.num(e,p,1),lz=this.num(e,p,2);
+    if(!(lx>0&&ly>0&&lz>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const {o,ux,uy,uz}=frame(3,6,9);
+    const s2=Math.SQRT1_2,k=[0,0,0,1,1,2,2,2],w=[1,s2,1,s2,1];
+    const rz:readonly [number,number][]=[[0,-1],[1,-1],[1,0],[1,1],[0,1]];
+    const lune=(xy:readonly [number,number][]):RawFace=>{
+     const poles:V3[][]=xy.map(([cx,cy])=>rz.map(([rv,zv])=>apply(a,add(o,add(mul(ux,lx*rv*cx),add(mul(uy,ly*rv*cy),mul(uz,lz*zv)))))));
+     const weights:number[][]=w.map(u=>w.map(v=>u*v));
+     const surface:Extract<Surface,{kind:'nurbs'}>={kind:'nurbs',degreeU:2,degreeV:2,knotsU:k,knotsV:k,poles,weights};
+     const m0=nurbsIsoCurve(surface,'u',0),m2=nurbsIsoCurve(surface,'u',2);
+     return faceOf(surface,[{curve:{kind:'nurbs',...m0,t0:0,t1:2},reversed:false},{curve:{kind:'nurbs',...m2,t0:0,t1:2},reversed:true}]);
+    };
+    return [lune([[1,0],[1,1],[0,1],[-1,1],[-1,0]]),lune([[-1,0],[-1,-1],[0,-1],[1,-1],[1,0]])];
+   }
    default:{// 164: solid of linear extrusion
     const segs=this.curve(this.ref(e,p,0),a),l=this.num(e,p,1);
     if(!segs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
@@ -833,6 +902,49 @@ class Translator{
     return out;
    }
   }
+ }
+ /** Lower a solid operand inside an IGES 180 boolean tree into a PendingCsg tree. */
+ private solidNode(e:IgesEntity,a:Affine,depth:number):PendingCsg{
+  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+  if(e.type===150||e.type===152||e.type===154||e.type===156||e.type===158||e.type===160||e.type===162||e.type===164||e.type===168){
+   return {kind:'leaf',faces:this.csgPrimitiveFaces(e,this.place(a,e)),voids:[],source:e};
+  }
+  if(e.type===186){
+   const ab=this.place(a,e),p=this.params(e);
+   const sof=this.int(e,p,1,1)!==0,nv=this.count(e,p,2,1000);
+   const faces=this.shellFaces(this.ref(e,p,0),ab,sof);
+   const voids:RawFace[][]=[];
+   for(let i=0;i<nv;i++)voids.push(this.shellFaces(this.ref(e,p,3+2*i),ab,(this.int(e,p,4+2*i,1)!==0)===sof));
+   return {kind:'leaf',faces,voids,source:e};
+  }
+  if(e.type===514&&e.form===1)return {kind:'leaf',faces:this.shellFaces(e,a,true),voids:[],source:e};
+  if(e.type===430){
+   if(++this.instances>MAX_IGES_INSTANCES)throw new IgesError(t`The IGES file places more than ${MAX_IGES_INSTANCES} subfigure instances.`,'unsupported');
+   const p=this.params(e);
+   return this.solidNode(this.ref(e,p,0),this.place(a,e),depth+1);
+  }
+  if(e.type===180)return this.booleanTreeNode(e,a,depth+1);
+  return this.unsupported(e,t('this entity cannot be used as a boolean tree operand.'));
+ }
+ /** Parse an IGES 180 postfix (RPN) boolean tree (1=union, 2=intersect, 3=difference). */
+ private booleanTreeNode(e:IgesEntity,a:Affine,depth:number):PendingCsg{
+  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+  const ab=this.place(a,e),p=this.params(e),n=this.count(e,p,0,10_000);
+  const stack:PendingCsg[]=[];
+  for(let i=1;i<=n;i++){
+   const raw=this.int(e,p,i);
+   if(raw<0){
+    stack.push(this.solidNode(this.ref(e,p,i),ab,depth+1));
+   }else if(raw===1||raw===2||raw===3){
+    if(stack.length<2)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an invalid boolean expression.`);
+    const right=stack.pop()!,left=stack.pop()!;
+    stack.push({kind:'boolean',op:raw===1?'union':raw===2?'intersect':'subtract',left,right});
+   }else{
+    throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an invalid boolean expression.`);
+   }
+  }
+  if(stack.length!==1)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an invalid boolean expression.`);
+  return stack[0];
  }
 
  // ------------------------------------------------------------ the file
@@ -906,9 +1018,12 @@ class Translator{
       placeBase({m:IDENTITY.m,t:[cx+rad*Math.cos(ang),cy+rad*Math.sin(ang),cz]});
      }
     }
-   }else if(e.type===150||e.type===152||e.type===154||e.type===156||e.type===158||e.type===160||e.type===162||e.type===164){
+   }else if(e.type===150||e.type===152||e.type===154||e.type===156||e.type===158||e.type===160||e.type===162||e.type===164||e.type===168){
     const ab=this.place(a,e);
     pending.push({faces:this.csgPrimitiveFaces(e,ab),voids:[],source:e,name:labelOf(e),color:e.color,...(subfigKey?{subfig:{key:subfigKey,affine:ab}}:{})});
+   }else if(e.type===180){
+    const ab=this.place(a,e);
+    pending.push({faces:[],voids:[],csg:this.booleanTreeNode(e,a,depth),source:e,name:labelOf(e),color:e.color,...(subfigKey?{subfig:{key:subfigKey,affine:ab}}:{})});
    }else if(e.type===184){
     if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
     const p=this.params(e),ae=this.place(a,e),n=this.count(e,p,0,MAX_IGES_INSTANCES);
@@ -944,16 +1059,24 @@ class Translator{
   report.push(t`IGES file from ${(g.system||g.preprocessor||'an unnamed system').trim()}: ${file.entities.length} entities, units ${unitLabel}${factor!==1?t` (× ${fmt(factor)} to millimetres${g.modelScale!==1?t`, model scale ${fmt(g.modelScale)}`:''})`:''}.`);
 
   // Stitch the loose faces into closed shells.
-  const tolerance=this.tolerance([...pending.flatMap(b=>[...b.faces,...b.voids.flat()]),...pool]);
+  const collectCsgFaces=(n:PendingCsg):RawFace[]=>n.kind==='leaf'?[...n.faces,...n.voids.flat()]:[...collectCsgFaces(n.left),...collectCsgFaces(n.right)];
+  const tolerance=this.tolerance([...pending.flatMap(b=>b.csg?collectCsgFaces(b.csg):[...b.faces,...b.voids.flat()]),...pool]);
   const model:{vertices:{point:V3}[];edges:StepEdge[];bodies:StepBody[]}={vertices:[],edges:[],bodies:[]};
-  const outBodies:{name:string;color:string|null;faces:number;copyOf?:{source:number;affine:Affine}}[]=[];
+  const outBodies:{name:string;color:string|null;faces:number;csg?:IgesCsgNode;copyOf?:{source:number;affine:Affine}}[]=[];
+  const directStep=new Map<number,number>();
   const base=this.fileName.replace(/\.(igs|iges)$/i,'')||'IGES body';
   let faceCount=0;
-  const addBody=(name:string,shell:StepShell,voids:StepShell[],color:string|null)=>{
+  const addStepShell=(name:string,shell:StepShell,voids:StepShell[]):number=>{
    faceCount+=shell.faces.length+voids.reduce((n,v)=>n+v.faces.length,0);
    if(faceCount>MAX_IGES_FACES)throw new IgesError(t`The IGES file's solids have more than ${MAX_IGES_FACES} faces.`,'unsupported');
+   const stepIndex=model.bodies.length;
+   model.bodies.push({name,shell,voids});
+   return stepIndex;
+  };
+  const addBody=(name:string,shell:StepShell,voids:StepShell[],color:string|null)=>{
    if(outBodies.length>=MAX_IGES_BODIES)throw new IgesError(t`The IGES file holds more than ${MAX_IGES_BODIES} solids; at most ${MAX_IGES_BODIES} can be imported at once.`,'unsupported');
-   model.bodies.push({name,shell,voids});outBodies.push({name,color,faces:shell.faces.length});
+   directStep.set(outBodies.length,addStepShell(name,shell,voids));
+   outBodies.push({name,color,faces:shell.faces.length});
   };
   const rigidRelative=(from:Affine,to:Affine):Affine|null=>{
    const s1=similarityScale(from),s2=similarityScale(to);
@@ -973,10 +1096,28 @@ class Translator{
    const rel=prev&&b.subfig?rigidRelative(prev.affine,b.subfig.affine):null;
    if(prev&&rel){
     if(outBodies.length>=MAX_IGES_BODIES)throw new IgesError(t`The IGES file holds more than ${MAX_IGES_BODIES} solids; at most ${MAX_IGES_BODIES} can be imported at once.`,'unsupported');
-    outBodies.push({name:b.name,color:this.color(b.color),faces:b.faces.length,copyOf:{source:prev.bodyIndex,affine:rel}});
+    outBodies.push({name:b.name,color:this.color(b.color),faces:outBodies[prev.bodyIndex].faces,copyOf:{source:prev.bodyIndex,affine:rel}});
     continue;
    }
    const bodyIndex=outBodies.length;
+   if(b.csg){
+    if(outBodies.length>=MAX_IGES_BODIES)throw new IgesError(t`The IGES file holds more than ${MAX_IGES_BODIES} solids; at most ${MAX_IGES_BODIES} can be imported at once.`,'unsupported');
+    let leafFaces=0;
+    const lowerCsg=(node:PendingCsg):IgesCsgNode=>{
+     if(node.kind==='boolean')return {kind:'boolean',op:node.op,left:lowerCsg(node.left),right:lowerCsg(node.right)};
+     const st=new Stitcher(tolerance,model);
+     const shell=st.shell(node.faces,'solid',describe(node.source));
+     const voids=node.voids.map(v=>st.shell(v,'solid',describe(node.source)));
+     leafFaces+=shell.faces.length;
+     const stepIndex=addStepShell(`${b.name||base}_csg_${model.bodies.length+1}`,shell,voids);
+     return {kind:'leaf',stepIndex};
+    };
+    const csg=lowerCsg(b.csg);
+    outBodies.push({name:b.name,color:this.color(b.color),faces:leafFaces,csg});
+    if(b.subfig&&!firstSubfig.has(b.subfig.key))firstSubfig.set(b.subfig.key,{bodyIndex,affine:b.subfig.affine});
+    sources.push(t`${leafFaces} faces from ${describe(b.source)}`);
+    continue;
+   }
    const st=new Stitcher(tolerance,model);
    const shell=st.shell(b.faces,'solid',describe(b.source));
    const voids=b.voids.map(v=>st.shell(v,'solid',describe(b.source)));
@@ -1005,9 +1146,7 @@ class Translator{
   }
   // Names: the entity's label, else the file's name with the body's number.
   const names=outBodies.map((b,i)=>b.name||(outBodies.length>1?`${base} ${i+1}`:base));
-  outBodies.forEach((b,i)=>{b.name=names[i];});
-  let stepBodyIndex=0;
-  model.bodies=outBodies.flatMap((b,i)=>b.copyOf?[]:[{...model.bodies[stepBodyIndex++],name:names[i]}]);
+  outBodies.forEach((b,i)=>{b.name=names[i];const si=directStep.get(i);if(si!==undefined)model.bodies[si]={...model.bodies[si],name:names[i]};});
   report.push(t`Closed solids: ${outBodies.length} (${sources.join("; ")}).`);
   for(const s of skipped.values()){
    const list=s.des.slice(0,8).join(', ')+(s.des.length>8?' …':'');
@@ -1016,7 +1155,7 @@ class Translator{
   report.push(...this.notes);
   const step=writeStep(model as StepModel,this.fileName);
   if(step.length>MAX_IGES_STEP_CHARS)throw new IgesError(t`The IGES file's solids are larger than ${MAX_IGES_STEP_CHARS/1048576} MiB as STEP.`,'unsupported');
-  return {step,bodies:outBodies,report};
+  return {step,stepBodyCount:model.bodies.length,bodies:outBodies,report};
  }
  /** Standalone entities outside another entity's geometry or topology. */
  private roots():IgesEntity[]{
@@ -1032,6 +1171,7 @@ class Translator{
      case 118:mark(e,[0,1]);break;
      case 120:mark(e,[0,1]);break;
      case 122:mark(e,[0]);break;
+     case 130:mark(e,[0]);break;
      case 140:mark(e,[4]);break;
      case 142:mark(e,[1,2,3]);break;
      case 143:mark(e,[1,...range(3,n(2))]);break;
@@ -1048,6 +1188,11 @@ class Translator{
       mark(e,refs);break;
      }
      case 162:case 164:mark(e,[0]);break;
+     case 180:{
+      const p=this.params(e),count=Math.min(Math.max(0,n(0)),10_000);
+      for(let i=1;i<=count;i++){const v=igesNumber(p[i]?.text??'');if(Number.isInteger(v)&&v<0)referenced.add(-v);}
+      break;
+     }
      case 184:{const count=n(0);mark(e,[...range(1,count),...range(1+count,count)]);break;}
      case 186:mark(e,[0,...range(3,n(2),2)]);break;
      case 514:mark(e,range(1,n(0),2));break;

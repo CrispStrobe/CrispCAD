@@ -11,6 +11,30 @@ Newest first.
 
 ## 2027-01-01
 
+### IGES 5.3 ellipsoids (`168`), offset curves (`130`), and CSG boolean trees (`180`) (P63)
+
+- **Exact rational NURBS ellipsoids (`168`) (`packages/exact/src/iges/translate.ts`):**
+  Added `168` (Ellipsoid) to `csgPrimitiveFaces`, lowering arbitrary local frames and non-uniform
+  `124` transforms into two exact rational degree-(2,2) NURBS `180°` lune patches sharing two exact
+  meridian edges (zero degenerate pole edges, exact volume `(4/3)π·LX·LY·LZ`).
+- **Constant-distance offset curves (`130` flag 1) (`packages/exact/src/iges/translate.ts`):**
+  Added `130` (Offset Curve) lowering for `FLAG = 1` coplanar lines (`110`), circular arcs (`100`),
+  and composites/polylines (`102`/`106`, with tangent-continuous joins and exact coplanar line-line
+  mitering at sharp corners), with clean refusal of variable-distance (`FLAG ≠ 1`) or spline/non-planar
+  offset curves.
+- **CSG boolean trees (`180`) (`packages/exact/src/iges/translate.ts`, `packages/exact/src/iges-import.ts`):**
+  Parsed IGES `180` postfix (RPN) boolean expressions (`1` union, `2` intersection, `3` difference)
+  over primitives `150`–`168`, B-reps (`186`), closed shells (`514` form 1), solid instances (`430`),
+  and nested `180` trees, emitting leaf shells in `step` plus an `IgesCsgNode` plan evaluated on the
+  exact kernel (`k.union`, `k.intersect`, `k.subtract`) in `importIgesBodies`, preserving linked
+  `instance` deduplication when placed repeatedly via `184`/`408`/`412`/`414`/`430`. Updated
+  `roots()`, `docs/IGES-IMPORT.md`, and German translations in `de-iges-import.ts`. Zero schema bump.
+
+Verified locally: `npm run check:i18n` (8,885 German messages, 10,069 references),
+`npm run build:packages`, and 25/25 Vitest in `tests/iges-import.test.ts` (rotated & non-uniformly
+scaled `168` ellipsoids, outward/inward circle and mitered rectangle `130` offset curves, `180`
+difference/intersection/compound/assembly-instanced boolean trees to `< 1e-8`, plus refusals).
+
 ### IGES 5.3 CSG primitive solids (`150`–`164`) and solid assemblies (`184`) (P62)
 
 - **Exact standalone CSG primitives (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`, `de-iges-import.ts`):**
