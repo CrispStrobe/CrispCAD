@@ -9,6 +9,29 @@ decisions are in [CRISPCAD-CONVERGENCE.md](CRISPCAD-CONVERGENCE.md); document ve
 
 Newest first.
 
+## 2027-01-01
+
+### IGES 5.3 CSG primitive solids (`150`–`164`) and solid assemblies (`184`) (P62)
+
+- **Exact standalone CSG primitives (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`, `de-iges-import.ts`):**
+  Added direct exact closed-shell translation (`csgPrimitiveFaces`) for IGES `150` (Block),
+  `152` (Right Angular Wedge, both triangular `LTX = 0` and trapezoidal `0 < LTX < LX`),
+  `154` (Right Circular Cylinder), `156` (Right Circular Cone Frustum, both frustum `R2 > 0`
+  and pointed cone `R2 = 0`), `158` (Sphere), `160` (Torus), `162` (Solid of Revolution, full
+  with axis-segment filtering and partial `0 < F < 1` with Newell-fitted planar end caps), and
+  `164` (Solid of Linear Extrusion with Newell-fitted planar end caps), with German error
+  translations and zero document schema bump.
+- **Solid assemblies (`184`) with per-child transforms (`packages/exact/src/iges/translate.ts`):**
+  Extracted reusable `matrixEntity()` for chained `124` transform lookups, added `184`
+  Solid Assembly traversal applying each child's `M_i` matrix pointer, updated `roots()` to mark
+  referenced children of `162`, `164`, and `184`, and deduplicated repeated rigid placements into
+  one `exact-body` plus linked CrispCAD `instance` nodes.
+
+Verified locally: `npm run check:i18n` (8,880 German messages, 10,052 references),
+`npm run build:packages`, and 24/24 Vitest in `tests/iges-import.test.ts` (all 8 primitive types
+`150`–`164` verified to `< 1e-8` on analytical volume and surface area, plus `184` assembly with
+`124` transforms and linked `instance` deduplication).
+
 ## 2026-12-31
 
 ### IGES 5.3 array subfigure instances (`412`/`414`), solid instances (`430`), and analytic offset surfaces (`140`) (P61)

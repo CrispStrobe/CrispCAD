@@ -35,8 +35,12 @@ SHA-256 `94527f4a0faadbd9f03b24599442dae61d0f400f69d82ee2a1fa6b57a70a8743`.
   rectangular and circular array subfigure instances (412, 414, including DO/DON'T position lists),
   and solid instances (430); repeated rigid placements reuse linked CrispCAD `instance` nodes.
 - **Solids**: manifold solid B-rep objects (186) with their shells, faces, loops, edges and
-  vertices (514, 510, 508, 504, 502), void shells included; closed shells (514 form 1) on their own.
-  Logical grouping (subordinate status 02) leaves geometry eligible for import.
+  vertices (514, 510, 508, 504, 502), void shells included; closed shells (514 form 1) on their own;
+  CSG primitive solids — block (150), right angular wedge (152), right circular cylinder (154),
+  right circular cone frustum (156), sphere (158), torus (160), solid of revolution (162, full or
+  partial), and solid of linear extrusion (164); and solid assemblies (184, with per-child 124
+  transforms and linked instance deduplication). Logical grouping (subordinate status 02) leaves
+  geometry eligible for import.
 - **Surfaces** stitched along shared edges into closed shells: trimmed surfaces (144 with curves
   on surfaces 142), bounded surfaces (143 with boundaries 141), and on their own (by their natural
   boundary) rational B-spline surfaces (128), ruled surfaces (118), surfaces of revolution (120),
@@ -66,8 +70,8 @@ to lie on its surface.
 - Refused as a whole (nothing is imported; the message names the entity and directory entry):
   text that is not IGES, malformed or cut short; no closed solid; surfaces that do not close into
   a solid (open sheets: the exact kernel stores closed solids only); geometry it cannot carry over
-  exactly (offset curves 130, non-analytic offset surfaces 140, CSG
-  solids 150–184, composite generatrices on trimmed faces); a boundary off its surface; and the limits below.
+  exactly (offset curves 130, non-analytic offset surfaces 140, CSG boolean trees 180, composite
+  generatrices on trimmed faces); a boundary off its surface; and the limits below.
 - Left out and listed in the import's output, by entity type and directory entry: wireframe
   curves and points not used by a solid, annotation and structure (2xx, 3xx, 4xx), hidden (blanked)
   and construction geometry, unbounded surfaces on their own, open shells, subfigure definitions

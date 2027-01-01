@@ -512,6 +512,88 @@ describe('the report and the refusals',()=>{
   expect(rel(n4.kind==='exact-body'?n4.measures.area:0,2*Math.PI*7*10+2*Math.PI*49)).toBeLessThan(1e-8);
   s4.dispose();
  },120_000);
+ it('imports CSG primitive solids (150–164) and solid assemblies (184) (P62)',async()=>{
+  const enc=(s:string)=>new TextEncoder().encode(s);
+  const importOne=async(name:string,entities:{type:number;form?:number;params:(number|string|ReturnType<typeof ref>)[];status?:[number,number,number,number];transform?:number}[])=>{
+   const s=createCadSession(undefined,{kernels});
+   await runIgesImport(s,host,{name,bytes:enc(writeIgesFixture({entities}))});
+   const roots=s.state.document.roots.map(id=>s.state.document.nodes[id]);
+   s.dispose();
+   return roots;
+  };
+  const expectSolid=(roots:Awaited<ReturnType<typeof importOne>>,vol:number,area:number)=>{
+   expect(roots).toHaveLength(1);
+   const n=roots[0];
+   expect(n.kind).toBe('exact-body');
+   expect(rel(n.kind==='exact-body'?n.measures.volume:0,vol)).toBeLessThan(1e-8);
+   expect(rel(n.kind==='exact-body'?n.measures.area:0,area)).toBeLessThan(1e-8);
+  };
+
+  // 150 Block: 10 x 20 x 30 at (5,-3,2) with X=(0,1,0), Z=(0,0,1)
+  expectSolid(await importOne('block-150.igs',[{type:150,params:[10,20,30, 5,-3,2, 0,1,0, 0,0,1]}]),6000,2200);
+
+  // 152 Right Angular Wedge: triangular (LTX=0) and trapezoidal (LTX=4)
+  expectSolid(await importOne('wedge-tri-152.igs',[{type:152,params:[10,8,6,0]}]),240,80+48+8*Math.hypot(10,6)+60);
+  expectSolid(await importOne('wedge-trap-152.igs',[{type:152,params:[10,8,6,4]}]),336,80+32+48+8*Math.hypot(6,6)+84);
+
+  // 154 Right Circular Cylinder: H=12, R=5 along X axis
+  expectSolid(await importOne('cyl-154.igs',[{type:154,params:[12,5, 0,0,0, 1,0,0]}]),300*Math.PI,170*Math.PI);
+
+  // 156 Right Circular Cone Frustum: frustum (R1=6, R2=2) and pointed cone (R2=0)
+  expectSolid(await importOne('frustum-156.igs',[{type:156,params:[9,6,2]}]),156*Math.PI,40*Math.PI+8*Math.PI*Math.hypot(9,4));
+  expectSolid(await importOne('cone-156.igs',[{type:156,params:[9,6,0]}]),108*Math.PI,36*Math.PI+6*Math.PI*Math.hypot(9,6));
+
+  // 158 Sphere: R=5 at (1,2,3)
+  expectSolid(await importOne('sphere-158.igs',[{type:158,params:[5, 1,2,3]}]),(4/3)*Math.PI*125,100*Math.PI);
+
+  // 160 Torus: R1=10, R2=3 along Y axis
+  expectSolid(await importOne('torus-160.igs',[{type:160,params:[10,3, 0,0,0, 0,1,0]}]),180*Math.PI*Math.PI,120*Math.PI*Math.PI);
+
+  // 162 Solid of Revolution: full axis-touching rectangle -> cylinder R=5, H=8
+  expectSolid(await importOne('rev-full-162.igs',[
+   {type:110,params:[0,0,0, 5,0,0],status:[0,1,0,0]},
+   {type:110,params:[5,0,0, 5,0,8],status:[0,1,0,0]},
+   {type:110,params:[5,0,8, 0,0,8],status:[0,1,0,0]},
+   {type:110,params:[0,0,8, 0,0,0],status:[0,1,0,0]},
+   {type:102,params:[4,ref(1),ref(2),ref(3),ref(4)],status:[0,1,0,0]},
+   {type:162,params:[ref(5),1, 0,0,0, 0,0,1]},
+  ]),200*Math.PI,130*Math.PI);
+
+  // 162 Solid of Revolution: half revolution (F=0.5) of off-axis rectangle [4..8] x [0..6]
+  expectSolid(await importOne('rev-half-162.igs',[
+   {type:110,params:[4,0,0, 8,0,0],status:[0,1,0,0]},
+   {type:110,params:[8,0,0, 8,0,6],status:[0,1,0,0]},
+   {type:110,params:[8,0,6, 4,0,6],status:[0,1,0,0]},
+   {type:110,params:[4,0,6, 4,0,0],status:[0,1,0,0]},
+   {type:102,params:[4,ref(1),ref(2),ref(3),ref(4)],status:[0,1,0,0]},
+   {type:162,params:[ref(5),0.5, 0,0,0, 0,0,1]},
+  ]),144*Math.PI,120*Math.PI+48);
+
+  // 164 Solid of Linear Extrusion: 6-8-10 right triangle extruded L=7 along Z
+  expectSolid(await importOne('ext-164.igs',[
+   {type:110,params:[0,0,0, 6,0,0],status:[0,1,0,0]},
+   {type:110,params:[6,0,0, 0,8,0],status:[0,1,0,0]},
+   {type:110,params:[0,8,0, 0,0,0],status:[0,1,0,0]},
+   {type:102,params:[3,ref(1),ref(2),ref(3)],status:[0,1,0,0]},
+   {type:164,params:[ref(4),7, 0,0,1]},
+  ]),168,216);
+
+  // 184 Solid Assembly: two placed instances of a 150 block + one 154 cylinder -> linked instance dedup
+  const asm=await importOne('asm-184.igs',[
+   {type:150,params:[10,10,10],status:[0,1,0,0]},
+   {type:154,params:[12,4],status:[0,1,0,0]},
+   {type:124,params:[1,0,0,0, 0,1,0,0, 0,0,1,0],status:[0,1,0,0]},
+   {type:124,params:[1,0,0,25, 0,1,0,0, 0,0,1,5],status:[0,1,0,0]},
+   {type:184,params:[3, ref(1),ref(1),ref(2), ref(3),ref(4),0]},
+  ]);
+  expect(asm).toHaveLength(3);
+  expect(asm[0].kind).toBe('exact-body');
+  expect(rel(asm[0].kind==='exact-body'?asm[0].measures.volume:0,1000)).toBeLessThan(1e-8);
+  expect(asm[1].kind).toBe('instance');
+  expect(asm[1].kind==='instance'?asm[1].transform.position:[0,0,0]).toEqual([25,0,5]);
+  expect(asm[2].kind).toBe('exact-body');
+  expect(rel(asm[2].kind==='exact-body'?asm[2].measures.volume:0,192*Math.PI)).toBeLessThan(1e-8);
+ },120_000);
 });
 
 describe('stored like STEP bodies: exact work, persistence and Undo',()=>{

@@ -147,18 +147,20 @@ class Translator{
  // ------------------------------------------------------------ placement
  /** The entity's own transformation (its 124 chain), definition space → parent space. */
  private matrix(e:IgesEntity,depth=0):Affine{
-  if(!e.transform)return IDENTITY;
-  const cached=this.matrices.get(e.de);if(cached)return cached;
-  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: the transformation matrices of ${describe(e)} are nested too deep or form a cycle.`);
-  const m=this.file.entity(e.transform);
-  if(!m||m.type!==124)throw new IgesError(t`The IGES file is malformed: ${describe(e)} names directory entry ${e.transform} as its transformation, which is not a transformation matrix (124).`);
+  return e.transform?this.matrixEntity(e.transform,e,depth):IDENTITY;
+ }
+ private matrixEntity(de:number,owner:IgesEntity,depth=0):Affine{
+  const cached=this.matrices.get(de);if(cached)return cached;
+  if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: the transformation matrices of ${describe(owner)} are nested too deep or form a cycle.`);
+  const m=this.file.entity(de);
+  if(!m||m.type!==124)throw new IgesError(t`The IGES file is malformed: ${describe(owner)} names directory entry ${de} as its transformation, which is not a transformation matrix (124).`);
   this.used.add(m.de);
   const p=this.params(m),v=Array.from({length:12},(_,i)=>this.num(m,p,i));
   const own:Affine={m:[v[0],v[1],v[2],v[4],v[5],v[6],v[8],v[9],v[10]],t:[v[3],v[7],v[11]]};
   if(!own.m.every(Number.isFinite)||Math.abs(own.m[0]*(own.m[4]*own.m[8]-own.m[5]*own.m[7])-own.m[1]*(own.m[3]*own.m[8]-own.m[5]*own.m[6])+own.m[2]*(own.m[3]*own.m[7]-own.m[4]*own.m[6]))<1e-12)
    throw new IgesError(t`${describe(m)} is singular, so the geometry it places cannot be read.`,'unsupported');
   const out=compose(this.matrix(m,depth+1),own);
-  this.matrices.set(e.de,out);
+  this.matrices.set(de,out);
   return out;
  }
  private place(parent:Affine,e:IgesEntity){this.used.add(e.de);return compose(parent,this.matrix(e));}
@@ -697,6 +699,141 @@ class Translator{
   }
   return segs;
  }
+ /** IGES 150–164 CSG primitive solids translated directly into exact closed-shell faces. */
+ private csgPrimitiveFaces(e:IgesEntity,a:Affine):RawFace[]{
+  const p=this.params(e);
+  const faceOf=(surface:Surface,segs:Seg[]):RawFace=>({surface,loops:[{segs,outer:true}],source:e,color:e.color});
+  const polyFace=(pts:V3[]):RawFace=>{
+   const segs:Seg[]=pts.map((q,i)=>({curve:{kind:'line',p:q,q:pts[(i+1)%pts.length]},reversed:false}));
+   return faceOf(planeThrough(pts[0],sub(pts[1],pts[0]),sub(pts[pts.length-1],pts[0])),segs);
+  };
+  const diskCap=(c:V3,n:V3,x:V3,r:number):RawFace=>faceOf({kind:'plane',o:c,n,x},[{curve:{kind:'circle',c,n,x,r,a0:0,a1:2*Math.PI},reversed:false}]);
+  const fitPlane=(segs:Seg[]):Extract<Surface,{kind:'plane'}>=>{
+   const pts:V3[]=[];
+   for(const s of segs){const n=curveSampleCount(s.curve);for(let i=0;i<n-1;i++)pts.push(segPoint(s,i/(n-1)));}
+   if(pts.length<3)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
+   const c:V3=[pts.reduce((sum,q)=>sum+q[0],0)/pts.length,pts.reduce((sum,q)=>sum+q[1],0)/pts.length,pts.reduce((sum,q)=>sum+q[2],0)/pts.length];
+   let nx=0,ny=0,nz=0;
+   for(let i=0;i<pts.length;i++){
+    const u=sub(pts[i],c),v=sub(pts[(i+1)%pts.length],c),cr=cross(u,v);
+    nx+=cr[0];ny+=cr[1];nz+=cr[2];
+   }
+   const n=unit([nx,ny,nz]);
+   if(!(len(n)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
+   return {kind:'plane',o:c,n,x:perpendicular(n)};
+  };
+  const needSim=()=>{const s=similarityScale(a);if(s===null)this.unsupported(e,t('non-uniform scaling of this solid primitive is not supported.'));return s;};
+  const frame=(oIdx:number,xIdx:number,zIdx:number)=>{
+   const o:V3=[this.num(e,p,oIdx,0),this.num(e,p,oIdx+1,0),this.num(e,p,oIdx+2,0)];
+   const ux=unit([this.num(e,p,xIdx,1),this.num(e,p,xIdx+1,0),this.num(e,p,xIdx+2,0)]);
+   const z0:V3=[this.num(e,p,zIdx,0),this.num(e,p,zIdx+1,0),this.num(e,p,zIdx+2,1)];
+   const uz=unit(sub(z0,mul(ux,dot(z0,ux))));
+   if(!(len(ux)>0&&len(uz)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+   return {o,ux,uy:cross(uz,ux),uz};
+  };
+  switch(e.type){
+   case 150:{
+    const lx=this.num(e,p,0),ly=this.num(e,p,1),lz=this.num(e,p,2);
+    if(!(lx>0&&ly>0&&lz>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const {o,ux,uy,uz}=frame(3,6,9);
+    const pt=(i:number,j:number,k:number)=>apply(a,add(o,add(mul(ux,i*lx),add(mul(uy,j*ly),mul(uz,k*lz)))));
+    const [b00,b10,b11,b01,t00,t10,t11,t01]=[pt(0,0,0),pt(1,0,0),pt(1,1,0),pt(0,1,0),pt(0,0,1),pt(1,0,1),pt(1,1,1),pt(0,1,1)];
+    return [polyFace([b00,b01,b11,b10]),polyFace([t00,t10,t11,t01]),polyFace([b00,b10,t10,t00]),polyFace([b10,b11,t11,t10]),polyFace([b11,b01,t01,t11]),polyFace([b01,b00,t00,t01])];
+   }
+   case 152:{
+    const lx=this.num(e,p,0),ly=this.num(e,p,1),lz=this.num(e,p,2),ltx=this.num(e,p,3,0);
+    if(!(lx>0&&ly>0&&lz>0&&ltx>=0&&ltx<lx))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const {o,ux,uy,uz}=frame(4,7,10);
+    const pt=(x:number,y:number,z:number)=>apply(a,add(o,add(mul(ux,x),add(mul(uy,y),mul(uz,z)))));
+    const [b00,b10,b11,b01]=[pt(0,0,0),pt(lx,0,0),pt(lx,ly,0),pt(0,ly,0)];
+    if(ltx<=1e-12*lx){
+     const [t00,t01]=[pt(0,0,lz),pt(0,ly,lz)];
+     return [polyFace([b00,b01,b11,b10]),polyFace([b00,t00,t01,b01]),polyFace([b10,b11,t01,t00]),polyFace([b00,b10,t00]),polyFace([b01,t01,b11])];
+    }
+    const [t00,t10,t11,t01]=[pt(0,0,lz),pt(ltx,0,lz),pt(ltx,ly,lz),pt(0,ly,lz)];
+    return [polyFace([b00,b01,b11,b10]),polyFace([t00,t10,t11,t01]),polyFace([b00,t00,t01,b01]),polyFace([b10,b11,t11,t10]),polyFace([b00,b10,t10,t00]),polyFace([b01,t01,t11,b11])];
+   }
+   case 154:{
+    const h=this.num(e,p,0),r=this.num(e,p,1),s=needSim();
+    if(!(h>0&&r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const o=apply(a,[this.num(e,p,2,0),this.num(e,p,3,0),this.num(e,p,4,0)]);
+    const z=unit(linear(a,[this.num(e,p,5,0),this.num(e,p,6,0),this.num(e,p,7,1)]));
+    if(!(len(z)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const x=perpendicular(z),R=r*s,H=h*s;
+    const {surface,boundary}=this.revolutionOf(o,z,0,2*Math.PI,{kind:'line',p:add(o,mul(x,R)),q:add(add(o,mul(x,R)),mul(z,H))});
+    return [faceOf(surface,boundary()),diskCap(o,z,x,R),diskCap(add(o,mul(z,H)),z,x,R)];
+   }
+   case 156:{
+    const h=this.num(e,p,0),r1=this.num(e,p,1),r2=this.num(e,p,2,0),s=needSim();
+    if(!(h>0&&r1>0&&r2>=0&&r1>r2))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const o=apply(a,[this.num(e,p,3,0),this.num(e,p,4,0),this.num(e,p,5,0)]);
+    const z=unit(linear(a,[this.num(e,p,6,0),this.num(e,p,7,0),this.num(e,p,8,1)]));
+    if(!(len(z)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const x=perpendicular(z),R1=r1*s,R2=r2*s,H=h*s;
+    const {surface,boundary}=this.revolutionOf(o,z,0,2*Math.PI,{kind:'line',p:add(o,mul(x,R1)),q:add(add(o,mul(x,R2)),mul(z,H))});
+    const out=[faceOf(surface,boundary()),diskCap(o,z,x,R1)];
+    if(R2>1e-9*R1)out.push(diskCap(add(o,mul(z,H)),z,x,R2));
+    return out;
+   }
+   case 158:{
+    const r=this.num(e,p,0),s=needSim();
+    if(!(r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const o=apply(a,[this.num(e,p,1,0),this.num(e,p,2,0),this.num(e,p,3,0)]),R=r*s;
+    const meridian:Curve={kind:'circle',c:o,n:[0,-1,0],x:[0,0,-1],r:R,a0:0,a1:Math.PI};
+    const {surface,boundary}=this.revolutionOf(o,[0,0,1],0,2*Math.PI,meridian);
+    return [faceOf(surface,boundary())];
+   }
+   case 160:{
+    const r1=this.num(e,p,0),r2=this.num(e,p,1),s=needSim();
+    if(!(r2>0&&r1>r2))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const o=apply(a,[this.num(e,p,2,0),this.num(e,p,3,0),this.num(e,p,4,0)]);
+    const z=unit(linear(a,[this.num(e,p,5,0),this.num(e,p,6,0),this.num(e,p,7,1)]));
+    if(!(len(z)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const x=perpendicular(z),y=cross(z,x),R1=r1*s,R2=r2*s;
+    const minor:Curve={kind:'circle',c:add(o,mul(x,R1)),n:y,x,r:R2,a0:0,a1:2*Math.PI};
+    const {surface,boundary}=this.revolutionOf(o,z,0,2*Math.PI,minor);
+    return [faceOf(surface,boundary())];
+   }
+   case 162:{
+    needSim();
+    const segs=this.curve(this.ref(e,p,0),a),frac=this.num(e,p,1,1);
+    if(!segs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
+    if(!(frac>0&&frac<=1+1e-9))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has invalid start and end angles.`);
+    const o=apply(a,[this.num(e,p,2,0),this.num(e,p,3,0),this.num(e,p,4,0)]);
+    const z=unit(linear(a,[this.num(e,p,5,0),this.num(e,p,6,0),this.num(e,p,7,1)]));
+    if(!(len(z)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const ta=Math.min(2*Math.PI,2*Math.PI*frac);
+    const onAxis=(q:V3)=>dist(q,add(o,mul(z,dot(sub(q,o),z))))<=1e-9*Math.max(1,len(q));
+    const out:RawFace[]=[];
+    for(const seg of segs){
+     if(onAxis(segPoint(seg,0))&&onAxis(segPoint(seg,0.5))&&onAxis(segPoint(seg,1)))continue;
+     const g=seg.reversed?reversedCurve(seg.curve):seg.curve,{surface,boundary}=this.revolutionOf(o,z,0,ta,g);
+     out.push(faceOf(surface,boundary()));
+    }
+    if(frac<1-1e-9){
+     const pl=fitPlane(segs),rot=rotation(o,z,ta);
+     const endPl:Surface={kind:'plane',o:apply(rot,pl.o),n:unit(linear(rot,pl.n)),x:unit(linear(rot,pl.x))};
+     out.push(faceOf(pl,segs),faceOf(endPl,segs.map(s=>({curve:transformCurve(s.curve,rot),reversed:s.reversed}))));
+    }
+    return out;
+   }
+   default:{// 164: solid of linear extrusion
+    const segs=this.curve(this.ref(e,p,0),a),l=this.num(e,p,1);
+    if(!segs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a degenerate profile.`);
+    if(!(l>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has non-positive dimensions.`);
+    const dir0=unit([this.num(e,p,2,0),this.num(e,p,3,0),this.num(e,p,4,1)]);
+    if(!(len(dir0)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero direction.`);
+    const d=linear(a,mul(dir0,l));
+    const pl=fitPlane(segs),topPl:Surface={...pl,o:add(pl.o,d)};
+    const out:RawFace[]=segs.map(s=>{
+     const c=s.reversed?reversedCurve(s.curve):s.curve,{surface,boundary}=this.tabulatedOf(c,d);
+     return faceOf(surface,boundary());
+    });
+    out.push(faceOf(pl,segs),faceOf(topPl,segs.map(s=>({curve:transformCurve(s.curve,{m:IDENTITY.m,t:d}),reversed:s.reversed}))));
+    return out;
+   }
+  }
+ }
 
  // ------------------------------------------------------------ the file
  run():IgesTranslation{
@@ -768,6 +905,17 @@ class Translator{
       const ang=as+k*da;
       placeBase({m:IDENTITY.m,t:[cx+rad*Math.cos(ang),cy+rad*Math.sin(ang),cz]});
      }
+    }
+   }else if(e.type===150||e.type===152||e.type===154||e.type===156||e.type===158||e.type===160||e.type===162||e.type===164){
+    const ab=this.place(a,e);
+    pending.push({faces:this.csgPrimitiveFaces(e,ab),voids:[],source:e,name:labelOf(e),color:e.color,...(subfigKey?{subfig:{key:subfigKey,affine:ab}}:{})});
+   }else if(e.type===184){
+    if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+    const p=this.params(e),ae=this.place(a,e),n=this.count(e,p,0,MAX_IGES_INSTANCES);
+    for(let i=0;i<n;i++){
+     const child=this.ref(e,p,1+i),mDe=Math.abs(this.int(e,p,1+n+i,0));
+     const placed=mDe?compose(ae,this.matrixEntity(mDe,e,depth+1)):ae;
+     visit(child,placed,depth+1,subfigKey?`${subfigKey}/184:${child.de}`:`184:${child.de}`);
     }
    }else if(e.type===430){
     if(++this.instances>MAX_IGES_INSTANCES)throw new IgesError(t`The IGES file places more than ${MAX_IGES_INSTANCES} subfigure instances.`,'unsupported');
@@ -899,6 +1047,8 @@ class Translator{
       }
       mark(e,refs);break;
      }
+     case 162:case 164:mark(e,[0]);break;
+     case 184:{const count=n(0);mark(e,[...range(1,count),...range(1+count,count)]);break;}
      case 186:mark(e,[0,...range(3,n(2),2)]);break;
      case 514:mark(e,range(1,n(0),2));break;
      case 510:mark(e,[0,...range(3,n(1))]);break;
