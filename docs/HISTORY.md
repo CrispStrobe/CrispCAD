@@ -11,6 +11,25 @@ Newest first.
 
 ## 2026-12-31
 
+### IGES 5.3 array subfigure instances (`412`/`414`), solid instances (`430`), and analytic offset surfaces (`140`) (P61)
+
+- **Assembly arrays & solid instancing (`packages/exact/src/iges/translate.ts`):**
+  Implemented IGES `412` (Rectangular Array Subfigure Instance: scale, origin, column/row grid,
+  Z rotation, DO/DON'T position list), `414` (Circular Array Subfigure Instance: center, radius,
+  start/delta angles, DO/DON'T position list), and `430` (Solid Instance with `124` placement).
+  Updated `roots()` to mark referenced targets of `140`, `412`, `414`, and `430`. Repeated rigid
+  placements automatically deduplicate into one `exact-body` plus linked CrispCAD `instance` nodes.
+- **Exact analytic offset surfaces (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`, `de-iges-import.ts`):**
+  Added IGES `140` (Offset Surface) lowering for analytic planes (`108`/`190`), cylinders (`192`),
+  cones (`194`, radius offset `Δ / cos α`), spheres (`196`), and tori (`198`) using the offset
+  indicator vector `(NX, NY, NZ)` and scaled offset distance `D`, with clean refusal for non-analytic
+  base surfaces and full German error translations. No document schema bump.
+
+Verified locally: `npm run check:i18n` (8,877 German messages, 10,032 references),
+`npm run build:packages`, and 23/23 Vitest in `tests/iges-import.test.ts` (including 3×2 `412`
+rectangular array with DON'T list, 6-position `414` circular array with DO list, `430` solid
+instances with `124` transforms, and `140` offset cylinder + offset plane to `< 1e-8`).
+
 ### IGES 5.3 universal ruled surfaces (`118`), composite `120`/`122` profiles, and analytic `190`–`198` parameter-space trims (`142`) (P60)
 
 - **Clean-room NURBS compatibility & universal ruled surfaces (`packages/exact/src/iges/geometry.ts`, `translate.ts`):**

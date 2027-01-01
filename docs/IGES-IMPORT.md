@@ -31,15 +31,18 @@ SHA-256 `94527f4a0faadbd9f03b24599442dae61d0f400f69d82ee2a1fa6b57a70a8743`.
 - **Units**: the Global section's units flag (inch, mm, foot, mile, metre, km, mil, micron, cm,
   microinch, or a named unit with flag 3) and model space scale, applied to every coordinate.
 - **Placement**: transformation matrices (124, chained), subfigure definitions (308) placed by
-  singular subfigure instances (408: scale, translation and the instance's own matrix, nested).
+  singular subfigure instances (408: scale, translation and the instance's own matrix, nested),
+  rectangular and circular array subfigure instances (412, 414, including DO/DON'T position lists),
+  and solid instances (430); repeated rigid placements reuse linked CrispCAD `instance` nodes.
 - **Solids**: manifold solid B-rep objects (186) with their shells, faces, loops, edges and
   vertices (514, 510, 508, 504, 502), void shells included; closed shells (514 form 1) on their own.
   Logical grouping (subordinate status 02) leaves geometry eligible for import.
 - **Surfaces** stitched along shared edges into closed shells: trimmed surfaces (144 with curves
   on surfaces 142), bounded surfaces (143 with boundaries 141), and on their own (by their natural
   boundary) rational B-spline surfaces (128), ruled surfaces (118), surfaces of revolution (120),
-  tabulated cylinders (122) and bounded planes (108 form 1). Faces of a B-rep may also lie on
-  unbounded planes (108) and the analytic surfaces 190–198 (plane, cylinder, cone, sphere, torus).
+  tabulated cylinders (122) and bounded planes (108 form 1). Faces of a B-rep or trimmed surface
+  may also lie on unbounded planes (108), analytic surfaces 190–198 (plane, cylinder, cone, sphere,
+  torus), and offset surfaces (140) of analytic planes, cylinders, cones, spheres, and tori.
 - **Curves** bounding faces: lines (110), circular arcs (100), conic arcs (104), composite curves
   (102), polylines (copious data 106 forms 11–13 and 63), parametric spline curves (112) and
   rational B-spline curves (126). A trimming curve given only in parameter space is supported for
@@ -63,7 +66,7 @@ to lie on its surface.
 - Refused as a whole (nothing is imported; the message names the entity and directory entry):
   text that is not IGES, malformed or cut short; no closed solid; surfaces that do not close into
   a solid (open sheets: the exact kernel stores closed solids only); geometry it cannot carry over
-  exactly (offset curves and surfaces 130/140, CSG
+  exactly (offset curves 130, non-analytic offset surfaces 140, CSG
   solids 150–184, composite generatrices on trimmed faces); a boundary off its surface; and the limits below.
 - Left out and listed in the import's output, by entity type and directory entry: wireframe
   curves and points not used by a solid, annotation and structure (2xx, 3xx, 4xx), hidden (blanked)

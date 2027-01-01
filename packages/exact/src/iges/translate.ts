@@ -76,7 +76,7 @@ export const igesEntityName=(type:number)=>(getLocale()==='de'?IGES_ENTITY_NAMES
 const describe=(e:IgesEntity)=>t`entity ${e.type} (${igesEntityName(e.type)}) at directory entry ${e.de}`;
 
 const CURVES=new Set([100,102,104,106,110,112,116,123,126,130,142]);
-const SURFACES=new Set([108,114,118,120,122,128,143,144,190,192,194,196,198]);
+const SURFACES=new Set([108,114,118,120,122,128,140,143,144,190,192,194,196,198]);
 const STANDARD_COLORS:Record<number,string>={1:'#000000',2:'#ff0000',3:'#00ff00',4:'#0000ff',5:'#ffff00',6:'#ff00ff',7:'#00ffff',8:'#ffffff'};
 
 /** A curve walked forwards (`reversed` false) or backwards over its range. */
@@ -419,8 +419,41 @@ class Translator{
     if(!(len(d)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero-length generatrix.`);
     return this.tabulatedOf(directrix,d);
    }
+   case 140:return {surface:this.offsetSurface(e,p,a),boundary:null};
    default:
     return this.unsupported(e,t('this surface type is not supported.'));
+  }
+ }
+ /** 140: offset surface along its normal for analytic planes, cylinders, cones, spheres and tori. */
+ private offsetSurface(e:IgesEntity,p:readonly IgesParameter[],a:Affine):Surface{
+  const ind=linear(a,this.point(e,p,0)),d=this.num(e,p,3)*scaleOf(a);
+  if(!(len(ind)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero offset indicator vector.`);
+  const {surface:base}=this.surface(this.ref(e,p,4),a);
+  const signed=(outward:V3)=>(dot(ind,outward)<0?-1:1)*d;
+  switch(base.kind){
+   case 'plane':{const delta=signed(base.n);return {...base,o:add(base.o,mul(base.n,delta))};}
+   case 'cylinder':{
+    const r=base.r+signed(base.x);
+    if(!(r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} offsets the surface to a non-positive radius.`);
+    return {...base,r};
+   }
+   case 'cone':{
+    const outward=sub(mul(base.x,Math.cos(base.semiAngle)),mul(base.z,Math.sin(base.semiAngle)));
+    const r=base.r+signed(outward)/Math.cos(base.semiAngle);
+    if(!(r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} offsets the surface to a non-positive radius.`);
+    return {...base,r};
+   }
+   case 'sphere':{
+    const r=base.r+signed(base.x);
+    if(!(r>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} offsets the surface to a non-positive radius.`);
+    return {...base,r};
+   }
+   case 'torus':{
+    const minor=base.minor+signed(base.x);
+    if(!(minor>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} offsets the surface to a non-positive radius.`);
+    return {...base,minor};
+   }
+   default:return this.unsupported(e,t('offset surfaces are supported for analytic planes, cylinders, cones, spheres and tori only.'));
   }
  }
  private tabulatedOf(directrix:Curve,d:V3):{surface:Surface;boundary:()=>Seg[]}{
@@ -693,11 +726,59 @@ class Translator{
     const placed=compose(this.place(a,e),{m:[s,0,0,0,s,0,0,0,s],t:at});
     const ad=this.place(placed,def),dp=this.params(def),n=this.count(def,dp,2,1_000_000);
     for(let i=0;i<n;i++)visit(this.ref(def,dp,3+i),ad,depth+1,subfigKey?`${subfigKey}/${def.de}:${i}`:`${def.de}:${i}`);
+   }else if(e.type===412||e.type===414){
+    if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+    const p=this.params(e),base=this.ref(e,p,0),ae=this.place(a,e);
+    const placeBase=(local:Affine)=>{
+     if(++this.instances>MAX_IGES_INSTANCES)throw new IgesError(t`The IGES file places more than ${MAX_IGES_INSTANCES} subfigure instances.`,'unsupported');
+     const placed=compose(ae,local);
+     if(base.type===308){
+      const ad=this.place(placed,base),dp=this.params(base),n=this.count(base,dp,2,1_000_000);
+      for(let i=0;i<n;i++)visit(this.ref(base,dp,3+i),ad,depth+1,subfigKey?`${subfigKey}/${base.de}:${i}`:`${base.de}:${i}`);
+     }else visit(base,placed,depth+1,subfigKey?`${subfigKey}/${base.de}`:`${base.de}`);
+    };
+    const readList=(lcIdx:number,nIdx:number)=>{
+     const lc=this.int(e,p,lcIdx,0);
+     if(lc===0)return ()=>true;
+     const n=this.count(e,p,nIdx,100_000);
+     const set=new Set<number>();
+     for(let i=0;i<n;i++)set.add(this.int(e,p,nIdx+1+i));
+     return (pos:number)=>lc===1?set.has(pos):!set.has(pos);
+    };
+    if(e.type===412){
+     const s=this.num(e,p,1,1);
+     if(!(s>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a scale that is not positive.`);
+     const ox=this.num(e,p,2,0),oy=this.num(e,p,3,0),oz=this.num(e,p,4,0);
+     const nc=this.count(e,p,5,MAX_IGES_INSTANCES),nr=this.count(e,p,6,MAX_IGES_INSTANCES);
+     const dx=this.num(e,p,7,0),dy=this.num(e,p,8,0),ax=this.num(e,p,9,0);
+     const include=readList(10,11),cs=Math.cos(ax),sn=Math.sin(ax);
+     const m=[s*cs,-s*sn,0, s*sn,s*cs,0, 0,0,s];
+     for(let r=0;r<nr;r++)for(let c=0;c<nc;c++){
+      if(!include(r*nc+c+1))continue;
+      const lx=c*dx,ly=r*dy;
+      placeBase({m,t:[ox+lx*cs-ly*sn,oy+lx*sn+ly*cs,oz]});
+     }
+    }else{
+     const ne=this.count(e,p,1,MAX_IGES_INSTANCES);
+     const cx=this.num(e,p,2,0),cy=this.num(e,p,3,0),cz=this.num(e,p,4,0);
+     const rad=this.num(e,p,5,0),as=this.num(e,p,6,0),da=this.num(e,p,7,0);
+     const include=readList(8,9);
+     for(let k=0;k<ne;k++){
+      if(!include(k+1))continue;
+      const ang=as+k*da;
+      placeBase({m:IDENTITY.m,t:[cx+rad*Math.cos(ang),cy+rad*Math.sin(ang),cz]});
+     }
+    }
+   }else if(e.type===430){
+    if(++this.instances>MAX_IGES_INSTANCES)throw new IgesError(t`The IGES file places more than ${MAX_IGES_INSTANCES} subfigure instances.`,'unsupported');
+    if(depth>MAX_DEPTH)throw new IgesError(t`The IGES file is malformed: subfigures are nested too deep or form a cycle at ${describe(e)}.`);
+    const p=this.params(e),target=this.ref(e,p,0),placed=this.place(a,e);
+    visit(target,placed,depth+1,subfigKey?`${subfigKey}/430:${target.de}`:`430:${target.de}`);
    }else if(e.type===308){
     // A definition on its own is placed only by its instances.
     skip(e,t('a subfigure definition without an instance'));
    }else if(SURFACES.has(e.type)){
-    if(e.type===108&&e.form!==1||e.type>=190){skip(e,t('an unbounded surface'));return;}
+    if(e.type===108&&e.form!==1||e.type===140||e.type>=190){skip(e,t('an unbounded surface'));return;}
     pool.push(...this.facesOf(e,a));
    }else if(CURVES.has(e.type))skip(e,t('wireframe geometry (curves and points are not imported)'));
    else if(e.type===124||e.type===314||e.type===406||e.type===402||e.type===0)skip(e,t('not geometry'));
@@ -803,6 +884,7 @@ class Translator{
      case 118:mark(e,[0,1]);break;
      case 120:mark(e,[0,1]);break;
      case 122:mark(e,[0]);break;
+     case 140:mark(e,[4]);break;
      case 142:mark(e,[1,2,3]);break;
      case 143:mark(e,[1,...range(3,n(2))]);break;
      case 144:mark(e,[0,3,...range(4,n(2))]);break;
@@ -837,7 +919,7 @@ class Translator{
       mark(e,refs);break;
      }
      case 308:mark(e,range(3,n(2)));break;
-     case 408:mark(e,[0]);break;
+     case 408:case 412:case 414:case 430:mark(e,[0]);break;
      // Match analytic(): radii and semi-angles are scalars, even when they equal a DE.
      case 190:mark(e,e.form===1?[0,1,2]:[0,1]);break;
      case 192:mark(e,e.form===1?[0,1,3]:[0,1]);break;

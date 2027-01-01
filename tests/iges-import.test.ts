@@ -424,6 +424,94 @@ describe('the report and the refusals',()=>{
   expect(rel(n5.kind==='exact-body'?n5.measures.area:0,2*Math.PI*R*H+2*Math.PI*R*R)).toBeLessThan(1e-8);
   s5.dispose();
  },120_000);
+ it('imports rectangular/circular array instances (412/414), solid instances (430), and analytic offset surfaces (140) (P61)',async()=>{
+  const enc=(s:string)=>new TextEncoder().encode(s);
+  const boxDef=igesFixtures()['box-brep.igs'];
+  const solidIdx=boxDef.entities.length;
+
+  // 1. 412 rectangular array (3x2 grid, DON'T list excluding position 5 -> 5 copies: 1 exact-body + 4 linked instances).
+  const rect412=writeIgesFixture({entities:[
+   ...boxDef.entities,
+   {type:308,params:[0,'GRIDBOX',1,ref(solidIdx)]},
+   {type:412,params:[ref(solidIdx+1), 1, 0,0,0, 3,2, 20,30, 0, 2,1,5]},
+  ]});
+  const s1=createCadSession(undefined,{kernels});
+  await runIgesImport(s1,host,{name:'grid-412.igs',bytes:enc(rect412)});
+  const r1=s1.state.document.roots.map(id=>s1.state.document.nodes[id]);
+  expect(r1).toHaveLength(5);
+  expect(r1[0].kind).toBe('exact-body');
+  expect(r1.slice(1).every(n=>n.kind==='instance')).toBe(true);
+  const pos1=r1.slice(1).map(n=>n.kind==='instance'?n.transform.position:[0,0,0]);
+  expect(pos1).toEqual([[20,0,0],[40,0,0],[0,30,0],[40,30,0]]);
+  s1.dispose();
+
+  // 2. 414 circular array (6 positions on radius 40, DO list [1, 3, 5] -> 3 copies at 0°, 120°, 240°).
+  const circ414=writeIgesFixture({entities:[
+   ...boxDef.entities,
+   {type:308,params:[0,'RINGBOX',1,ref(solidIdx)]},
+   {type:414,params:[ref(solidIdx+1), 6, 0,0,0, 40, 0, Math.PI/3, 1,3, 1,3,5]},
+  ]});
+  const s2=createCadSession(undefined,{kernels});
+  await runIgesImport(s2,host,{name:'ring-414.igs',bytes:enc(circ414)});
+  const r2=s2.state.document.roots.map(id=>s2.state.document.nodes[id]);
+  expect(r2).toHaveLength(3);
+  expect(r2[0].kind).toBe('exact-body');
+  expect(r2[1].kind).toBe('instance');
+  expect(r2[2].kind).toBe('instance');
+  // Instance 1 is shifted from pos 1 (40,0,0) to pos 3 (-20, 40*sin(120°), 0) -> relative (-60, 20*sqrt(3), 0).
+  const p21=r2[1].kind==='instance'?r2[1].transform.position:[0,0,0];
+  expect(p21[0]).toBeCloseTo(-60,5);
+  expect(p21[1]).toBeCloseTo(20*Math.sqrt(3),5);
+  s2.dispose();
+
+  // 3. 430 solid instances placing one 186 solid at two 124 transforms -> 1 exact-body + 1 linked instance.
+  const inst430=writeIgesFixture({entities:[
+   ...boxDef.entities,
+   {type:124,params:[1,0,0,0, 0,1,0,0, 0,0,1,0],status:[0,1,0,0]},
+   {type:124,params:[1,0,0,0, 0,1,0,50, 0,0,1,10],status:[0,1,0,0]},
+   {type:430,params:[ref(solidIdx)],transform:solidIdx+1},
+   {type:430,params:[ref(solidIdx)],transform:solidIdx+2},
+  ]});
+  const s3=createCadSession(undefined,{kernels});
+  await runIgesImport(s3,host,{name:'solid-430.igs',bytes:enc(inst430)});
+  const r3=s3.state.document.roots.map(id=>s3.state.document.nodes[id]);
+  expect(r3).toHaveLength(2);
+  expect(r3[0].kind).toBe('exact-body');
+  expect(r3[1].kind).toBe('instance');
+  expect(r3[1].kind==='instance'?r3[1].transform.position:[0,0,0]).toEqual([0,50,10]);
+  s3.dispose();
+
+  // 4. 140 offset surfaces on analytic 192 cylinder (r=5 offset +2 -> r=7) and 190 plane (z=0 offset +10 -> z=10).
+  const off={entities:[] as {type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]}[]};
+  const push=(e:{type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]})=>{off.entities.push(e);return off.entities.length;};
+  const p0=push({type:116,params:[0,0,0,0],status:[0,1,0,0]});
+  const dZ=push({type:123,params:[0,0,1],status:[0,1,0,0]});
+  const dX=push({type:123,params:[1,0,0],status:[0,1,0,0]});
+  const baseCyl=push({type:192,form:1,params:[ref(p0),ref(dZ),5,ref(dX)],status:[0,1,0,0]});
+  const offCyl=push({type:140,params:[1,0,0, 2, ref(baseCyl)],status:[0,1,0,0]});
+  const basePl=push({type:190,form:1,params:[ref(p0),ref(dZ),ref(dX)],status:[0,1,0,0]});
+  const offTopPl=push({type:140,params:[0,0,1, 10, ref(basePl)],status:[0,1,0,0]});
+  // Model-space boundaries on r=7 cylinder [z=0..10] and r=7 top/bottom disks.
+  const c0=push({type:100,params:[0, 0,0, 7,0, 7,0],status:[0,1,0,0]});
+  const c10=push({type:100,params:[10, 0,0, 7,0, 7,0],status:[0,1,0,0]});
+  const seamUp=push({type:110,params:[7,0,0, 7,0,10],status:[0,1,0,0]});
+  const seamDn=push({type:110,params:[7,0,10, 7,0,0],status:[0,1,0,0]});
+  const c10Rev=push({type:100,params:[10, 0,0, 7,0, 7,0],status:[0,1,0,0]});
+  // Trim the offset cylinder with a 143/141 loop (bottom circle, seam up, top circle reversed, seam down).
+  const bndCyl=push({type:141,params:[0,0,ref(offCyl),4, ref(c0),1,0, ref(seamUp),1,0, ref(c10Rev),2,0, ref(seamDn),1,0],status:[0,1,0,0]});
+  push({type:143,params:[0,ref(offCyl),1,ref(bndCyl)]});
+  const bndTop=push({type:141,params:[0,0,ref(offTopPl),1, ref(c10),1,0],status:[0,1,0,0]});
+  push({type:143,params:[0,ref(offTopPl),1,ref(bndTop)]});
+  const bndBot=push({type:141,params:[0,0,ref(basePl),1, ref(c0),2,0],status:[0,1,0,0]});
+  push({type:143,params:[0,ref(basePl),1,ref(bndBot)]});
+  const s4=createCadSession(undefined,{kernels});
+  await runIgesImport(s4,host,{name:'offset-140.igs',bytes:enc(writeIgesFixture(off))});
+  const n4=s4.state.document.nodes[s4.state.document.roots[0]];
+  expect(n4.kind).toBe('exact-body');
+  expect(rel(n4.kind==='exact-body'?n4.measures.volume:0,Math.PI*49*10)).toBeLessThan(1e-8);
+  expect(rel(n4.kind==='exact-body'?n4.measures.area:0,2*Math.PI*7*10+2*Math.PI*49)).toBeLessThan(1e-8);
+  s4.dispose();
+ },120_000);
 });
 
 describe('stored like STEP bodies: exact work, persistence and Undo',()=>{
