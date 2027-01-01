@@ -644,6 +644,17 @@ describe('the report and the refusals',()=>{
    {type:130,params:[ref(1),1,0,0,0, -2,0,0,0, 0,0,1],status:[0,1,0,0]},
    {type:164,params:[ref(2),5, 0,0,1]},
   ]),700,520);
+  // 130 with TT1/TT2 trimming: line (0,0)->(20,0) offset +5 in Y and trimmed [0.25, 0.75] -> (5,5)->(15,5)
+  // closed into a 10x5 rectangle and extruded L=4 -> V=200
+  expectVol(await importOne('offset-trim-130.igs',[
+   {type:110,params:[0,0,0, 20,0,0],status:[0,1,0,0]},
+   {type:130,params:[ref(1),1,0,0,0, 5,0,0,0, 0,0,1, 0.25,0.75],status:[0,1,0,0]},
+   {type:110,params:[15,5,0, 15,0,0],status:[0,1,0,0]},
+   {type:110,params:[15,0,0, 5,0,0],status:[0,1,0,0]},
+   {type:110,params:[5,0,0, 5,5,0],status:[0,1,0,0]},
+   {type:102,params:[4,ref(2),ref(3),ref(4),ref(5)],status:[0,1,0,0]},
+   {type:164,params:[ref(6),4, 0,0,1]},
+  ]),200,220);
   // 130 flag 2 refused cleanly
   const badOff=createCadSession(undefined,{kernels});
   await expect(runIgesImport(badOff,host,{name:'offset-flag2.igs',bytes:enc(writeIgesFixture({entities:[

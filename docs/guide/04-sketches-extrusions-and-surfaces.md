@@ -3,7 +3,7 @@
 ## 2D Sketches & Sketch-on-Face
 
 - **GUI:**
-  - **New sketch:** Press **Sketch** in the toolbar and draw in the 3D view: lines, arcs, curves, rectangles, circles, polygons, slots. Type sizes while you draw (`25`, Tab, `10`, Enter) and click a size to change it later. Closed areas fill; click one to choose it. **Extrude** (Enter) or **Revolve** makes the body. The first bar button with a plane chooses `XY`, `XZ`, `YZ` or a datum plane. More: [SKETCHER.md](../SKETCHER.md). A sketch from typed coordinates: the arrow beside **Sketch** › **Sketch by numbers**.
+  - **New sketch:** Press **Sketch** in the toolbar and draw in the 3D view: lines, arcs, spline curves, rectangles (corner, centered, or rounded), circles, polygons, stars, ellipses, and slots (**Slot from ends** or **Slot from its middle** in the slot flyout). Type sizes while you draw (`25`, Tab, `10`, Enter) and click a size to change it later. Closed areas fill; click one to choose it. **Extrude** (Enter) or **Revolve** makes the body. The first bar button chooses `XY`, `XZ`, `YZ`, or any named datum plane. See the full [Sketching & 3D Curves Guide](../SKETCHER.md). To sketch from typed coordinates, open the arrow beside **Sketch** › **Sketch by numbers**.
   - **Revolve a profile:** Draw a straight construction line and choose it in **Revolve**. Its drawing direction sets the sweep direction. Or use the profile's left edge as the axis. For a flat-face sketch, open **Extrude or cut** and choose **Revolve instead** to create a separate body. Select the result and use **Edit sketch & revolution** to change its axis or angle.
   - **Patterns, curves, text:** A pattern shows its count (`× 4`); click it to change count and spacing. A chosen curve has handles to pull. **Text** stays text: **Change the text** edits words, height, angle and font. Put on a circle or curve, it follows it. While you draw, rest the pointer on another body and its corners, middles, centres and edges are met too. **Use edges of bodies** adds lines that follow the body, or another body you point at, also from edges beside or below the face. **Take apart into lines** makes any of these plain lines.
   - **Reusable Datum Planes (offset & angled):** Open **Objects › Datum plane…** (or `⌘K` → `Datum plane`) to create named construction planes offset from `XY`/`XZ`/`YZ` and tilted in X/Y/Z, then pick any datum plane with **Choose the plane** in the sketcher.
@@ -15,7 +15,7 @@
 - **Terminal / CLI:**
   ```text
   datum-plane add XY --offset 25 --tilt-x 15 --name AngledDeck
-  draw-sketch new "Plate" : rect 0,0 40,30 ; rule fix 0,0 ; size 40 @20,0 ; circle 8,8 5 ; rows @10.5,8 count 3 across 12
+  draw-sketch new "Plate" : rect 0,0 50,30 ; rule fix 0,0 ; size 50 @25,0 ; center-slot 25,15 35,15 6 ; circle 8,8 5 ; rows @10.5,8 count 3 across 14
   draw-sketch show Plate
   face-sketch extrude "Housing" top --width 12 --height 8 --distance 6
   face-sketch cut "Housing" top --diameter 6 --through
@@ -76,7 +76,7 @@ offset-pull -4 "Plate" --face top --offset -3
 
 Surfaces are open B-rep sheets (never exported or printed as solids until thickened or joined into a closed volume). When you select a sheet, the **Sheet Toolbar** appears automatically with **Thicken**, **Extend sheet**, **Join**, **Fillet sheets**, **Close**, **Cut with it**, and **Trim sheet**.
 
-- **Four-boundary-curve Coons patch (`surface coons`, document version 81):**
+- **Four-boundary-curve Coons patch (`surface coons`):**
   ```text
   surface coons \
     --arc "0,0,0 15,0,4 30,0,0" \
@@ -84,7 +84,7 @@ Surfaces are open B-rep sheets (never exported or printed as solids until thicke
     --arc "30,20,0 15,20,4 0,20,0" \
     --spline "0,20,0 0,10,-2 0,0,0" --name Roof
   ```
-- **Curve-network (Gordon) surface (`surface network`, document version 82):**
+- **Curve-network (Gordon) surface (`surface network`):**
   ```text
   surface network \
     --u-line "0,0,0 30,0,0" --u-arc "0,10,0 15,10,5 30,10,0" --u-line "0,20,0 30,20,0" \

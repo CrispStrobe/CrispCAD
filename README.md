@@ -49,7 +49,7 @@ measures. It loads on first use. What it cannot build is said by name and never 
 ## Code and source interchange
 
 **Code an object** provides a code editor for CAD Script, OpenSCAD, JSCAD and
-kernelCAD, with parameter fields, a live preview and 34 original examples. Preview does not change the project or its history.
+kernelCAD, with parameter fields, a live preview and 38 original examples. Preview does not change the project or its history.
 **File → Model source** links coding and manual modeling: GUI edits patch retained
 source, and an accepted source edit becomes one undo/history step. The dock stays
 open beside the canvas, preserves comments and can merge independent GUI changes

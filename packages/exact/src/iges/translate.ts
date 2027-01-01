@@ -257,6 +257,17 @@ class Translator{
       }
      }
     }
+    if(off.length===1&&p[12]?.text&&p[13]?.text){
+     const tt1=this.num(e,p,12),tt2=this.num(e,p,13),c0=off[0];
+     if(tt2>tt1){
+      if(c0.kind==='line'&&tt1>=0&&tt2<=1+1e-9){
+       const s=Math.max(0,tt1),f=Math.min(1,tt2);
+       off[0]={kind:'line',p:curvePoint(c0,s),q:curvePoint(c0,f)};
+      }else if(c0.kind==='circle'&&tt1>=c0.a0-1e-9&&tt2<=c0.a1+1e-9){
+       off[0]={...c0,a0:Math.max(c0.a0,tt1),a1:Math.min(c0.a1,tt2)};
+      }
+     }
+    }
     return off.map(c=>({curve:transformCurve(c,a),reversed:false}));
    }
    case 142:{

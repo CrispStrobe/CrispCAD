@@ -11,6 +11,26 @@ Newest first.
 
 ## 2027-01-01
 
+### IGES `130` parameter-range trimming and user-facing documentation overhaul (P64)
+
+- **IGES `130` `TT1`/`TT2` trimming (`packages/exact/src/iges/translate.ts`, `tests/iges-import.test.ts`):**
+  Honored optional `TT1` / `TT2` start/end parameter bounds (parameters 13–14) on single-segment
+  constant-distance offset lines (`110`) and circular arcs (`100`), with Vitest verification
+  (`offset-trim-130.igs`, exact volume/area `< 1e-8`).
+- **Professional user-facing How-To & API documentation (`docs/`):**
+  Rewrote `docs/CODE-MODE.md` (complete CAD Script API reference covering all 85+ functions in
+  `packages/core/src/code-functions.ts`, units, exact `fillet`/`chamfer`/`shell`/`minkowski`/`hull`,
+  mechanical 2D profiles, threads/coils/sweeps/lofts/ribs, limits, and runnable examples),
+  `docs/SKETCHER.md` (unified 2D/3D sketching & curves guide + full `draw-sketch`/`draw-curve`
+  command reference including `center-slot`), `docs/PARAMETERS.md` (named parameters & unit-checked
+  formulas), `docs/IGES-IMPORT.md` (user import guide & IGES 5.3 entity/troubleshooting reference),
+  `docs/guide/INDEX.md`, `docs/guide/04-sketches-extrusions-and-surfaces.md`,
+  `docs/guide/05-code-parameters-and-printing.md`, and `README.md`, removing internal developer
+  version notes in favor of clear user workflows and API references.
+
+Verified locally: `npm run check:i18n`, `npm run build:packages`, and 31/31 Vitest across
+`tests/code-functions.test.ts` (6/6) and `tests/iges-import.test.ts` (25/25).
+
 ### IGES 5.3 ellipsoids (`168`), offset curves (`130`), and CSG boolean trees (`180`) (P63)
 
 - **Exact rational NURBS ellipsoids (`168`) (`packages/exact/src/iges/translate.ts`):**
