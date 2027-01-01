@@ -52,6 +52,8 @@ export interface BrepEdge {
 export interface BrepTopology {
  readonly version:1|2|3;
  readonly edges:readonly BrepEdge[];
+ /** 1-based edge indices on each face (indexed by 0-based FreeCAD Face<n> order). */
+ readonly faceEdges:readonly (readonly number[])[];
  readonly faces:number;
  readonly vertices:number;
  readonly solids:number;
@@ -268,16 +270,21 @@ export function readBrepTopology(data:string|Uint8Array):BrepTopology{
  const at=(n:number)=>{const r=records[records.length-n];if(!r||n<1)throw new BrepFormatError(t`The .brep shape is malformed: shape ${String(n)} does not exist.`);return r;};
  // Walk depth first, as FreeCAD numbers sub-shapes: a shape met again with the same location is the
  // same element.
- const seen={Ed:new Map<string,number>(),Fa:new Set<string>(),Ve:new Set<string>(),So:new Set<string>(),Sh:new Set<string>()};
- const edges:BrepEdge[]=[];
+ const seen={Ed:new Map<string,number>(),Fa:new Map<string,number>(),Ve:new Set<string>(),So:new Set<string>(),Sh:new Set<string>()};
+ const edges:BrepEdge[]=[],faceEdges:number[][]=[];
  const key=(n:number,m:Matrix34)=>`${n}|${m.map(v=>Math.round(v*1e9)/1e9).join(',')}`;
  let visits=0;
- const visit=(n:number,m:Matrix34,depth:number)=>{
+ const visit=(n:number,m:Matrix34,depth:number,activeFace=-1)=>{
   if(++visits>20_000_000||depth>64)throw new BrepFormatError(t('The .brep shape is malformed: its shapes nest too deeply.'));
   const record=at(n),k=key(n,m);
   if(record.type==='Ed'){
-   if(seen.Ed.has(k))return;
-   seen.Ed.set(k,edges.length);
+   const existing=seen.Ed.get(k);
+   if(existing!==undefined){
+    if(activeFace>=0&&!faceEdges[activeFace].includes(existing+1))faceEdges[activeFace].push(existing+1);
+    return;
+   }
+   const edgeIdx=edges.length;
+   seen.Ed.set(k,edgeIdx);
    const ends=record.children.filter(c=>c.orientation==='+'||c.orientation==='-').map(c=>({forward:c.orientation==='+',point:applyMatrix(mul(m,location(c.location)),at(c.shape).point??[0,0,0])}));
    const start=ends.find(e=>e.forward)?.point??ends[0]?.point,end=ends.find(e=>!e.forward)?.point??start;
    let middle:Vec3|undefined,curveKind='none';
@@ -289,16 +296,24 @@ export function readBrepTopology(data:string|Uint8Array):BrepTopology{
      if(p)middle=applyMatrix(mul(m,location(record.curve.location)),p);
     }
    }
-   if(start&&end)edges.push({index:edges.length+1,curve:curveKind,start,end,...(middle?{middle}:{}),degenerated:!!record.degenerated});
-   for(const c of record.children)visit(c.shape,mul(m,location(c.location)),depth+1);
+   if(start&&end){
+    edges.push({index:edgeIdx+1,curve:curveKind,start,end,...(middle?{middle}:{}),degenerated:!!record.degenerated});
+    if(activeFace>=0)faceEdges[activeFace].push(edgeIdx+1);
+   }
+   for(const c of record.children)visit(c.shape,mul(m,location(c.location)),depth+1,activeFace);
    return;
   }
-  if(record.type==='Fa')seen.Fa.add(k);
+  let nextFace=activeFace;
+  if(record.type==='Fa'){
+   const existing=seen.Fa.get(k);
+   if(existing!==undefined)nextFace=existing;
+   else{nextFace=faceEdges.length;seen.Fa.set(k,nextFace);faceEdges.push([]);}
+  }
   else if(record.type==='Ve')seen.Ve.add(k);
   else if(record.type==='So')seen.So.add(k);
   else if(record.type==='Sh')seen.Sh.add(k);
-  for(const c of record.children)visit(c.shape,mul(m,location(c.location)),depth+1);
+  for(const c of record.children)visit(c.shape,mul(m,location(c.location)),depth+1,nextFace);
  };
  visit(root.shape,location(root.location),0);
- return {version,edges,faces:seen.Fa.size,vertices:seen.Ve.size,solids:seen.So.size,shells:seen.Sh.size,root:at(root.shape).type};
+ return {version,edges,faceEdges,faces:seen.Fa.size,vertices:seen.Ve.size,solids:seen.So.size,shells:seen.Sh.size,root:at(root.shape).type};
 }

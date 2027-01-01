@@ -133,6 +133,41 @@ export function vectorValue(property:FreecadProperty|undefined):Vec3|undefined{
  const p=[num(v.attributes.valueX),num(v.attributes.valueY),num(v.attributes.valueZ)];
  return p.every(x=>x!==undefined)?p as Vec3:undefined;
 }
+/** A PropertyPlacementList: inline Placement elements in Document.xml. */
+export function placementListValue(property:FreecadProperty|undefined):FreecadPlacement[]{
+ const v=valueOf(property);
+ if(v?.name!=='PlacementList')return [];
+ const out:FreecadPlacement[]=[];
+ for(const c of v.children){
+  if(c.name!=='Placement'&&c.name!=='PropertyPlacement')continue;
+  const a=c.attributes,p=[num(a.Px),num(a.Py),num(a.Pz)],q=[num(a.Q0),num(a.Q1),num(a.Q2),num(a.Q3)];
+  if(p.some(x=>x===undefined)||q.some(x=>x===undefined))continue;
+  const length=Math.hypot(...(q as number[]));
+  if(!(length>1e-9))continue;
+  out.push({position:p as Vec3,rotation:(q as number[]).map(x=>x/length) as [number,number,number,number]});
+ }
+ return out;
+}
+/** A PropertyBoolList: bitstring value="101..." or Bool child elements. */
+export function boolListValue(property:FreecadProperty|undefined):boolean[]{
+ const v=valueOf(property);
+ if(v?.name!=='BoolList')return [];
+ if(v.attributes.value!==undefined)return [...v.attributes.value].filter(c=>c==='0'||c==='1').map(c=>c==='1');
+ return childrenNamed(v,'Bool').map(b=>b.attributes.value==='true'||b.attributes.value==='1');
+}
+/** A PropertyVectorList: inline Vector elements (returns 'binary' when stored in a separate binary file). */
+export function vectorListValue(property:FreecadProperty|undefined):Vec3[]|'binary'{
+ const v=valueOf(property);
+ if(v?.name!=='VectorList')return [];
+ if(v.attributes.file)return 'binary';
+ const out:Vec3[]=[];
+ for(const c of v.children){
+  if(c.name!=='Vector'&&c.name!=='PropertyVector')continue;
+  const a=c.attributes,p=[num(a.X??a.valueX),num(a.Y??a.valueY),num(a.Z??a.valueZ)];
+  if(p.every(x=>x!==undefined))out.push(p as Vec3);
+ }
+ return out;
+}
 /** The object a link property names (Link, LinkChild, LinkGlobal, LinkSub…), or undefined. */
 export function linkValue(property:FreecadProperty|undefined):string|undefined{
  const v=valueOf(property);

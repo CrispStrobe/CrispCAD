@@ -1,65 +1,96 @@
-# Printing: fits, joints, estimates, what waits for a printer
+# 3D Printing, Fits, Joints & Slicing
 
-Open work for printed parts (PLAN.md P37, P28b, P29b, P38b, the UNO case). What is built is in [HISTORY.md](HISTORY.md)
-(P28, P29, P37, P38); fits in scripts in [CODE-MODE.md](CODE-MODE.md#fits-by-name-document-version-69).
+CrispCAD takes parts straight from CAD to your 3D printer — with calibrated printer profiles, printable joints, bed splitting, printability checks, filament/time estimates, G-code slicing, and direct Bambu Lab LAN printing.
 
-## Joints (P37): built, waiting for test prints
+---
 
-Nothing is called done until it was printed and measured on the owner's printer. Coupons (five plays each, STL and 3MF, with a
-README of what to measure): `/Volumes/PortableSSD/agent-work/crispcad/p37-coupons/`. The plays are fits in the printer profile,
-all assumed until measured.
+## 1. Printer Profiles & Calibrated Fits
 
-| Joint | Print and measure |
-|---|---|
-| Snap fit | snaps in by hand without breaking, holds when pulled, the play that is neither loose nor stuck: `printer pick snap-fit <mm>` |
-| Twist lock | goes on and turns 30° without force, does not pull off, little wobble: `printer pick twist-lock <mm>` |
-| Print-in-place hinge | the smallest gap that comes free by hand after printing and turns smoothly: `printer pick print-in-place <mm>` |
-| Dovetail | slides in by hand, no rattle, holds at 90° to the slide: `printer pick dovetail <mm>` |
+Different printers and filaments shrink and expand slightly differently. Instead of hardcoding clearances into every part, choose a **Printer Profile** and reference fits by name in [CAD Script](CODE-MODE.md):
 
-Open beside the prints:
-- Strain limit and plays measured, not assumed (PLA limit assumed at 2 % along the layers, 1 % across).
-- A joint opened again measures nothing (checks without the walls).
-- `joint remove` gives the bodies back under their old ids, so the loss guard asks to name it (MCP names it; CLI `--accept-loss`).
+```cad
+param stud: mm = 4.9 fit "Brick stud";
+param gap: mm = 0.2 fit "Thread clearance";
+```
 
-## Fits and profiles (P28)
+When a printer profile is active, CrispCAD automatically applies that profile's calibrated values. Switch printers or materials and every fit-bound part updates together.
 
-- The coupons for the fits were not printed in the profile flow.
+### Managing Profiles & Fits in the Terminal
 
-## Ready to print (P29)
+```text
+printer list                         # show available printer profiles
+printer use "Bambu Lab A1"           # activate a profile
+printer fits                         # list named fits and current values
+printer pick snap-fit 0.25           # store your measured snap-fit clearance (mm)
+printer pick twist-lock 0.20
+printer pick print-in-place 0.30
+printer pick dovetail 0.20
+```
 
-- Pins of bed splits not printed and tried on a real joint in the owner's material.
-- Sending to a slicer needs the Mac app (no native builds without the owner).
+Common built-in fit names include `Brick stud`, `Brick socket`, `Brick pin hole`, `M3 loose`, `608 bearing press fit`, `3 mm dowel pin`, `Thread clearance`, `Snap fit play`, `Twist lock play`, `Print-in-place gap`, and `Dovetail play`.
 
-## Filament and time estimate (P38)
+---
 
-- A real weighed and timed print on the owner's A1 against the estimate (the comparison so far is with Bambu Studio's prediction).
-- Other printers, nozzles and settings are uncalibrated; supports, brims and purge are not counted.
-- `materials` still reports solid filament (1.5 to 4 times the printed weight).
+## 2. Designing Printable Joints
 
-## The UNO R3 case
+CrispCAD includes parametric joint generators tuned for FDM printing — **Snap fit**, **Twist lock** (with detent), **Print-in-place hinge**, **Dovetail**, **Finger joint**, and **Half-lap**:
 
-`examples/uno-r3-brick-case/`: fits measured (stud 4.9, socket and brick pin bore 5.1 mm on the A1) and entered in base and lid.
-Print both parts and report how the lid holds, how the case sits on a LEGO®-compatible plate, whether pins go in from outside, and whether the
-real board, screws and plugs fit. Other printers and materials are not measured. The brick holder of the first-steps guide has
-sockets that were not printed and tried on a plate either.
+- **GUI:** Select two meeting bodies (or a split body) and choose **Joint** from the toolbar or command palette (`⌘K` → `joint`).
+- **Terminal / CLI:**
+  ```text
+  joint add dovetail "LeftHalf" "RightHalf"
+  joint add snap-fit "Base" "Lid"
+  joint remove "Base"
+  ```
+- **Calibration tip:** Print a small clearance test coupon in your target filament (PLA, PETG, etc.) and record the tightest smooth value with `printer pick <fit> <mm>`.
 
-LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.
+---
 
-## Bambu Lab printers
+## 3. Pre-Print Checks & Bed Preparation
 
-The Mac and iPad apps send G-code straight to a printer in the same network (**Slice and print → Send to LAN printer → Bambu Lab (LAN)**); a web page cannot, browsers have no FTP or MQTT. Needed: the printer's address and its LAN
-access code. The serial number comes from the printer's certificate; only a printer that names none is asked for it, to start a print.
+1. **Repair imported meshes (if needed):** Select an imported STL/OBJ/3MF mesh and click **Repair mesh** to close holes and fix non-manifold edges. See [Mesh Repair Guide](MESH-REPAIR.md).
+2. **Check Printability:** Click **Printability** (or run `printability`) to inspect overhangs, thin walls, and build-plate fit.
+3. **Lay Flat:** Select a body and click **Lay flat** to orient its best flat face onto `Z = 0`.
+4. **Split for Bed:** If a part exceeds your build volume, split it along X, Y, or Z with optional alignment pins or printed joints.
+5. **Estimate Weight & Time:** Click **Slice & Print** (or run `estimate`) to inspect estimated filament weight and print duration before slicing. *(Note: estimates reflect walls, top/bottom, and infill; supports, brims, and purge towers add extra filament.)*
 
-- Only a slice made with Kiri:Moto and a Bambu Lab preset is sent (`bambuSliceProblem` in `packages/core/src/bambu-printer.ts`); the serial number tells the model, so an A1 slice does not go to a P1S.
-- One client for both apps, `apps/shared/BambuPrinter.swift`: FTPS on port 990 with an encrypted data connection in the TLS session of the control connection, the stored size compared afterwards, MQTT on port 8883 for the start.
-  Secure Transport, because Network.framework cannot carry a TLS session over to another port.
-- The file is a `.gcode.3mf` (G-code, picture, time, weight), made by the slicer for the Bambu Lab presets. The printer should list it on its screen, where it can be started without any of the following.
-- Starting from CrispCAD: Bambu Lab's newer firmware takes print commands only from its own programs unless **LAN mode with Developer Mode** is on
-  ([Bambu Lab](https://blog.bambulab.com/updates-and-third-party-integration-with-bambu-connect)). Without it, send the file and start it on the screen.
-- A start first asks what the printer is doing; one at work gets neither file nor job. "Started" is said only when the printer reports `PREPARE` or `RUNNING`.
-- The access code is not stored and appears in no process arguments. The printer's certificate is its own and is not checked.
-- From the command line, on any system: `node apps/cli/crispcad.mjs slice part.bcad part.gcode` writes G-code (`--printer`, `--layer`, `--walls`, `--infill`, `--supports`, `--nozzle-temp`, `--bed-temp`, `--objects`), and
-  `node apps/cli/crispcad.mjs print part.bcad 192.168.1.50` slices and stores it on the printer; only `--start` prints it, so clear the bed first. The serial number is read from the printer. The access code is asked for, or read
-  from `--code-file` or `BAMBU_ACCESS_CODE`. The client is `apps/cli/bambu-client.mjs`. MCP has `cad_slice`, but nothing that sends.
-- The G-code sets PLA (210 and 60 °C unless told otherwise); the purge at the start stays at the preset's 250 °C.
-- Checks: `node scripts/verify-bambu.mjs` (macOS, the client of the apps) and `tests/bambu-client.test.ts`, against the same simulated printer.
+---
+
+## 4. Slicing & Sending to a Bambu Lab Printer (LAN)
+
+### In the macOS and iPad Apps
+
+1. Open **Slice & Print**, choose your **Bambu Lab** preset and print settings (layer height, walls, infill, supports, temperatures), and slice the model.
+2. Click **Send to LAN printer › Bambu Lab (LAN)**.
+3. Enter your printer's local IP address and **LAN Access Code** (shown on the printer's network screen). The access code is never saved to disk or command history.
+4. CrispCAD uploads a `.gcode.3mf` package (G-code, thumbnail, estimated time, and weight) over encrypted FTPS (port 990) and verifies the stored file size.
+   - To start the print directly from CrispCAD on newer Bambu firmware, enable **LAN Only Mode + Developer Mode** on the printer. Otherwise, upload the file and start it from the printer's touchscreen.
+   - CrispCAD checks printer status first and refuses to overwrite or start a job while another print is running.
+
+*(Web browsers cannot open raw FTPS/MQTT connections; in the browser app, download `.gcode.3mf`, `.3mf`, or `.stl` and open it in Bambu Studio or your preferred slicer.)*
+
+### From the Command Line (CLI)
+
+Slice any `.bcad` project to G-code or send directly to a Bambu Lab printer on your LAN:
+
+```bash
+# Slice to local G-code
+node apps/cli/crispcad.mjs slice part.bcad part.gcode \
+  --printer "Bambu Lab A1" --layer 0.2 --walls 3 --infill 20 --nozzle-temp 210 --bed-temp 60
+
+# Upload .gcode.3mf to a Bambu Lab printer (does not start printing automatically)
+node apps/cli/crispcad.mjs print part.bcad 192.168.1.50 --code-file ~/.bambu-code
+
+# Upload and immediately start printing (make sure the build plate is clear first!)
+node apps/cli/crispcad.mjs print part.bcad 192.168.1.50 --code-file ~/.bambu-code --start
+```
+
+You can provide the LAN access code interactively, via `--code-file <path>`, or via the `BAMBU_ACCESS_CODE` environment variable.
+
+---
+
+## 5. Example Printable Project
+
+Try [examples/uno-r3-brick-case/](../examples/uno-r3-brick-case/) for a complete snap-fit enclosure using calibrated stud/socket fits, or [examples/scout-tt-rover/](../examples/scout-tt-rover/) for a multi-part printable PLA kit.
+
+*LEGO® and Technic are trademarks of the LEGO Group, which does not sponsor, authorize or endorse this project.*

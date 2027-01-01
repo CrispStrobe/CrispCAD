@@ -11,6 +11,27 @@ Newest first.
 
 ## 2027-01-01
 
+### FreeCAD `App::Link` arrays, asymmetric chamfers, `PartDesign::Thickness` shells & user docs (P65)
+
+- **FreeCAD `App::Link` arrays (`packages/geometry/src/freecad/document.ts`, `plan.ts`):**
+  Added XML readers (`placementListValue`, `boolListValue`, `vectorListValue`) and expanded
+  unscaled `App::Link` arrays (`ElementCount > 0`, `PlacementList`, `ElementList`,
+  `VisibilityList`, `LinkTransform`) into grouped CrispCAD linked `instance` nodes, skipping
+  owned `App::LinkElement` entries from unshaped-object counts and refusing scaled arrays cleanly.
+- **Asymmetric `PartDesign::Chamfer` & `PartDesign::Thickness` replay (`brep-topology.ts`, `plan.ts`, `packages/exact/src/freecad-import.ts`, `de-freecad-import.ts`):**
+  Recorded per-face 1-based edge lists (`faceEdges`) during `.brep` topology traversal to map
+  FreeCAD `Face<n>` sub-elements to stable CrispCAD face references. Replayed `PartDesign::Chamfer`
+  two-distance (`distance2` + `measuredOn`) and distance-and-angle (`angle` + `measuredOn`), and
+  `PartDesign::Thickness` (`operation: 'shell'`, open faces, inward/outward, arc/sharp corners),
+  every step verified against FreeCAD's stored shape via `compareSolids`. Zero schema bump.
+- **User-facing documentation (`docs/FREECAD-IMPORT.md`, `docs/PRINTING.md`, `docs/MESH-REPAIR.md`):**
+  Rewrote all three guides into clean, user-oriented How-To and Reference documentation without
+  internal developer notes.
+
+Verified locally: `npm run check:i18n` (8,897 German messages, 10,088 references),
+`npm run build:packages`, full `tests/freecad-import.test.ts` (24/24 passed), and markdown link
+verification across updated docs.
+
 ### IGES `130` parameter-range trimming and user-facing documentation overhaul (P64)
 
 - **IGES `130` `TT1`/`TT2` trimming (`packages/exact/src/iges/translate.ts`, `tests/iges-import.test.ts`):**

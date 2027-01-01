@@ -279,4 +279,189 @@ describe('App::Link, per-face colours and datum/side-face attachments',()=>{
   expect(d2.output).toContain('Bracket › Pocket: its sketch is attached to Top datum and stays where FreeCAD placed it.');
   s2.dispose();
  },300_000);
+
+ it('imports App::Link arrays (PlacementList, ElementList, VisibilityList) and refuses scaled arrays (P65)',async()=>{
+  const bytes=patchFcstd('v1.0.2','part-primitives',files=>{
+   let xml=strFromU8(files['Document.xml']);
+   xml=xml.replace('</Objects>',`<Object type="App::Link" name="ArrPlac"/><Object type="App::LinkElement" name="El1"/><Object type="App::LinkElement" name="El2"/><Object type="App::Link" name="ArrElem"/><Object type="App::Link" name="ArrScaled"/></Objects>`);
+   xml=xml.replace('</ObjectData>',`
+    <Object name="ArrPlac"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Bolt row"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property>
+     <Property name="ElementCount" type="App::PropertyInteger"><Integer value="3"/></Property>
+     <Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="0" Py="50" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+     <Property name="PlacementList" type="App::PropertyPlacementList"><PlacementList count="3">
+      <Placement Px="0" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/>
+      <Placement Px="30" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/>
+      <Placement Px="60" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/>
+     </PlacementList></Property>
+     <Property name="VisibilityList" type="App::PropertyBoolList"><BoolList value="101"/></Property>
+    </Properties></Object>
+    <Object name="El1"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Left peg"/></Property>
+     <Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="100" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+    </Properties></Object>
+    <Object name="El2"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Right peg"/></Property>
+     <Property name="Placement" type="App::PropertyPlacement"><PropertyPlacement Px="140" Py="0" Pz="0" Q0="0" Q1="0" Q2="0" Q3="1"/></Property>
+    </Properties></Object>
+    <Object name="ArrElem"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Peg pair"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property>
+     <Property name="ElementCount" type="App::PropertyInteger"><Integer value="2"/></Property>
+     <Property name="ElementList" type="App::PropertyLinkList"><LinkList count="2"><Link value="El1"/><Link value="El2"/></LinkList></Property>
+    </Properties></Object>
+    <Object name="ArrScaled"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Big row"/></Property>
+     <Property name="LinkedObject" type="App::PropertyXLink"><XLink file="" name="Box"/></Property>
+     <Property name="ElementCount" type="App::PropertyInteger"><Integer value="2"/></Property>
+     <Property name="Scale" type="App::PropertyFloat"><Float value="2"/></Property>
+    </Properties></Object>
+   </ObjectData>`);
+   files['Document.xml']=strToU8(xml);
+  });
+  const session=createCadSession(undefined,{kernels});
+  const done=await runFreecadImport(session,host,{name:'link-arrays.FCStd',bytes});
+  const doc=session.state.document;
+  const redBlock=roots(doc).find(n=>n.name==='Red block')!;
+  const row1=roots(doc).find(n=>n.name==='Bolt row 1')!,row2=roots(doc).find(n=>n.name==='Bolt row 2')!,row3=roots(doc).find(n=>n.name==='Bolt row 3')!;
+  const leftPeg=roots(doc).find(n=>n.name==='Left peg')!,rightPeg=roots(doc).find(n=>n.name==='Right peg')!;
+  for(const n of [row1,row2,row3,leftPeg,rightPeg])expect(n).toMatchObject({kind:'instance',source:redBlock.id});
+  expect(doc.assembly?.suppressed).toContain(row2.id);
+  expect(doc.assembly?.suppressed??[]).not.toContain(row1.id);
+  expect(doc.assembly?.groups?.some(g=>g.name==='Bolt row'&&g.members.length===3)).toBe(true);
+  expect(doc.assembly?.groups?.some(g=>g.name==='Peg pair'&&g.members.length===2)).toBe(true);
+  const bodies=measured(doc);
+  expect(bodies.get('Bolt row 1')!.bounds.min).toEqual([expect.closeTo(0,5),expect.closeTo(50,5),expect.closeTo(0,5)]);
+  expect(bodies.get('Bolt row 3')!.bounds.min).toEqual([expect.closeTo(60,5),expect.closeTo(50,5),expect.closeTo(0,5)]);
+  expect(bodies.get('Right peg')!.bounds.min).toEqual([expect.closeTo(140,5),expect.closeTo(0,5),expect.closeTo(0,5)]);
+  expect(done.output).toContain('Not imported: Big row (scaled links are not imported yet).');
+  expect(done.output).not.toContain('LinkElement');
+  expect(validateDocument(parseDocument(serializeDocument(doc))).roots).toHaveLength(10);
+  session.dispose();
+ },300_000);
+
+ it('replays two-distance and distance-and-angle PartDesign::Chamfer and PartDesign::Thickness shells (P65)',async()=>{
+  // 1. Two-distance chamfer (ChamferType=1) and distance-and-angle chamfer (ChamferType=2) on pd-fillet-chamfer.
+  for(const [ct,expectedProp,expectedVal] of [[1,'distance2',1],[2,'angle',45]] as const){
+   const bytes=patchFcstd('v1.0.2','pd-fillet-chamfer',files=>{
+    let xml=strFromU8(files['Document.xml']);
+    xml=xml.replace(/(<Property name="ChamferType" type="App::PropertyEnumeration">\s*<Integer value=")0(")/,`$1${ct}$2`);
+    files['Document.xml']=strToU8(xml);
+   });
+   const session=createCadSession(undefined,{kernels});
+   const done=await runFreecadImport(session,host,{name:`chamfer-${ct}.FCStd`,bytes});
+   expect(steps(done.output)).toEqual([expect.stringMatching(/Pad: replayed/),expect.stringMatching(/Fillet: replayed/),expect.stringMatching(/Chamfer: replayed/)]);
+   const [root]=roots(session.state.document);
+   expect(root).toMatchObject({kind:'exact-feature',operation:'chamfer',size:1,[expectedProp]:expectedVal,measuredOn:[{face:expect.any(String)}]});
+   expect(validateDocument(parseDocument(serializeDocument(session.state.document))).nodes[root.id]).toEqual(root);
+   session.dispose();
+  }
+
+  // 2. PartDesign::Thickness (hollowing 30x20x15 Pad by 2 mm with open top Face6 -> V = 9000 - 26*16*13 = 3592).
+  // Build an exact planar "CASCADE Topology V1" .brep for the 11-face hollowed tray.
+  const writePlanarBrep=(faces:{normal:[number,number,number];loops:[number,number,number][][]}[]):string=>{
+   const pts:[number,number,number][]=[],pMap=new Map<string,number>();
+   const ptIdx=(p:[number,number,number])=>{const k=p.map(v=>v.toFixed(9)).join(',');const h=pMap.get(k);if(h!==undefined)return h;const i=pts.length;pts.push(p);pMap.set(k,i);return i;};
+   const lines:{p:[number,number,number];d:[number,number,number]}[]=[],eMap=new Map<string,{id:number;a:number;b:number;len:number;curve:number}>();
+   const edgeList:{a:number;b:number;len:number;curve:number}[]=[];
+   const edgeOf=(a:number,b:number)=>{
+    const key=a<b?`${a}:${b}`:`${b}:${a}`,hit=eMap.get(key);
+    if(hit)return {id:hit.id,forward:a===hit.a};
+    const pa=pts[a],pb=pts[b],dx=pb[0]-pa[0],dy=pb[1]-pa[1],dz=pb[2]-pa[2],l=Math.hypot(dx,dy,dz);
+    const curve=lines.length+1;lines.push({p:pa,d:[dx/l,dy/l,dz/l]});
+    const id=edgeList.length;edgeList.push({a,b,len:l,curve});eMap.set(key,{id,a,b,len:l,curve});
+    return {id,forward:true};
+   };
+   const surfs:{o:[number,number,number];n:[number,number,number];x:[number,number,number];y:[number,number,number]}[]=[];
+   const builtFaces=faces.map(f=>{
+    const o=f.loops[0][0],n=f.normal;
+    const x:[number,number,number]=Math.abs(n[2])<0.9?[-n[1],n[0],0]:[1,0,0];
+    const xl=Math.hypot(...x);x[0]/=xl;x[1]/=xl;x[2]/=xl;
+    const y:[number,number,number]=[n[1]*x[2]-n[2]*x[1],n[2]*x[0]-n[0]*x[2],n[0]*x[1]-n[1]*x[0]];
+    const sIdx=surfs.length+1;surfs.push({o,n,x,y});
+    const loops=f.loops.map(loop=>loop.map((p,i)=>edgeOf(ptIdx(p),ptIdx(loop[(i+1)%loop.length]))));
+    return {sIdx,loops};
+   });
+   const tshapes:string[]=[];
+   const refOf=(idx0:number)=>tshapes.length-idx0; // placeholder until finalized
+   void refOf;
+   // Emit in reverse-dependency order (Ve, Ed, Wi, Fa, Sh, So) using 0-based indices then map to 1-based reverse index.
+   type Rec={body:string;refs:{sign:'+'|'-';idx:number}[]};
+   const recs:Rec[]=[];
+   const vRec=pts.map(p=>{const i=recs.length;recs.push({body:`Ve\n1e-7\n${p[0]} ${p[1]} ${p[2]}\n0 0\n\n0101101`,refs:[]});return i;});
+   const eRec=edgeList.map(e=>{const i=recs.length;recs.push({body:`Ed\n1e-7 1 1 0\n1 ${e.curve} 0 0 ${e.len}\n0\n\n0101000`,refs:[{sign:'+',idx:vRec[e.a]},{sign:'-',idx:vRec[e.b]}]});return i;});
+   const fRec=builtFaces.map(f=>{
+    const wRecs=f.loops.map(loop=>{const wi=recs.length;recs.push({body:`Wi\n\n0101100`,refs:loop.map(seg=>({sign:seg.forward?'+':'-',idx:eRec[seg.id]}))});return wi;});
+    const fi=recs.length;recs.push({body:`Fa\n0 1e-7 ${f.sIdx} 0\n\n0101000`,refs:wRecs.map(wi=>({sign:'+',idx:wi}))});
+    return fi;
+   });
+   const shIdx=recs.length;recs.push({body:`Sh\n\n0101100`,refs:fRec.map(fi=>({sign:'+',idx:fi}))});
+   const soIdx=recs.length;recs.push({body:`So\n\n1100000`,refs:[{sign:'+',idx:shIdx}]});
+   const N=recs.length;
+   const linesOut=[
+    'CASCADE Topology V1, (c) Matra-Datavision',
+    'Locations 0',
+    'Curve2ds 0',
+    `Curves ${lines.length}`,
+    ...lines.map(c=>`1 ${c.p.join(' ')} ${c.d.join(' ')}`),
+    'Polygon3D 0',
+    'PolygonOnTriangulations 0',
+    `Surfaces ${surfs.length}`,
+    ...surfs.map(s=>`1 ${s.o.join(' ')} ${s.n.join(' ')} ${s.x.join(' ')} ${s.y.join(' ')}`),
+    'Triangulations 0',
+    `TShapes ${N}`,
+    ...recs.map(r=>`${r.body}\n${r.refs.map(x=>`${x.sign}${N-x.idx} 0`).join(' ')}${r.refs.length?' ':''}*`),
+    '',
+    `+${N-soIdx} 0`,
+   ];
+   return linesOut.join('\n')+'\n';
+  };
+  const [W,D,H,T]=[30,20,15,2];
+  const hollowBrep=writePlanarBrep([
+   // 5 outer faces (CCW viewed from outside)
+   {normal:[0,0,-1],loops:[[[0,0,0],[0,D,0],[W,D,0],[W,0,0]]]},
+   {normal:[0,-1,0],loops:[[[0,0,0],[W,0,0],[W,0,H],[0,0,H]]]},
+   {normal:[1,0,0],loops:[[[W,0,0],[W,D,0],[W,D,H],[W,0,H]]]},
+   {normal:[0,1,0],loops:[[[W,D,0],[0,D,0],[0,D,H],[W,D,H]]]},
+   {normal:[-1,0,0],loops:[[[0,D,0],[0,0,0],[0,0,H],[0,D,H]]]},
+   // Top rim (outer CCW + inner CW hole)
+   {normal:[0,0,1],loops:[[[0,0,H],[W,0,H],[W,D,H],[0,D,H]],[[T,T,H],[T,D-T,H],[W-T,D-T,H],[W-T,T,H]]]},
+   // 5 inner cavity faces (CCW viewed from inside the cavity)
+   {normal:[0,0,1],loops:[[[T,T,T],[W-T,T,T],[W-T,D-T,T],[T,D-T,T]]]},
+   {normal:[0,1,0],loops:[[[T,T,T],[T,T,H],[W-T,T,H],[W-T,T,T]]]},
+   {normal:[-1,0,0],loops:[[[W-T,T,T],[W-T,T,H],[W-T,D-T,H],[W-T,D-T,T]]]},
+   {normal:[0,-1,0],loops:[[[W-T,D-T,T],[W-T,D-T,H],[T,D-T,H],[T,D-T,T]]]},
+   {normal:[1,0,0],loops:[[[T,D-T,T],[T,D-T,H],[T,T,H],[T,T,T]]]},
+  ]);
+  const thickBytes=patchFcstd('v1.0.2','pd-fillet-chamfer',files=>{
+   files['Thickness.Shape.brp']=strToU8(hollowBrep);
+   files['Body.Shape.brp']=strToU8(hollowBrep);
+   let xml=strFromU8(files['Document.xml']);
+   xml=xml.replace('</Objects>','<Object type="PartDesign::Thickness" name="Thickness"/></Objects>');
+   xml=xml.replace(/<Link value="Fillet"\/>\s*<Link value="Chamfer"\/>/,'<Link value="Thickness"/>');
+   xml=xml.replace(/(<Property name="Tip" type="App::PropertyLink">\s*<Link value=")Chamfer(")/,'$1Thickness$2');
+   xml=xml.replace('</ObjectData>',`
+    <Object name="Thickness"><Properties>
+     <Property name="Label" type="App::PropertyString"><String value="Shell"/></Property>
+     <Property name="BaseFeature" type="App::PropertyLink"><Link value="Pad"/></Property>
+     <Property name="Base" type="App::PropertyLinkSub"><LinkSub value="Pad" count="1"><Sub value="Face6"/></LinkSub></Property>
+     <Property name="Value" type="App::PropertyLength"><Float value="2"/></Property>
+     <Property name="Reversed" type="App::PropertyBool"><Bool value="true"/></Property>
+     <Property name="Mode" type="App::PropertyEnumeration"><Integer value="0"/></Property>
+     <Property name="Join" type="App::PropertyEnumeration"><Integer value="2"/></Property>
+     <Property name="Shape" type="Part::PropertyPartShape"><Part file="Thickness.Shape.brp"/></Property>
+    </Properties></Object>
+   </ObjectData>`);
+   files['Document.xml']=strToU8(xml);
+  });
+  const ts=createCadSession(undefined,{kernels});
+  const td=await runFreecadImport(ts,host,{name:'thickness.FCStd',bytes:thickBytes});
+  expect(steps(td.output)).toEqual([expect.stringMatching(/Pad: replayed/),expect.stringMatching(/Shell: replayed/)]);
+  const [tRoot]=roots(ts.state.document);
+  expect(tRoot).toMatchObject({kind:'exact-feature',operation:'shell',size:2,corners:'sharp',openFaces:[{face:expect.any(String)}]});
+  expect(rel(measured(ts.state.document).get('Rounded block')!.volume,3592)).toBeLessThan(1e-9);
+  expect(validateDocument(parseDocument(serializeDocument(ts.state.document))).nodes[tRoot.id]).toEqual(tRoot);
+  ts.dispose();
+ },300_000);
 });

@@ -8,7 +8,7 @@
 //
 // Original CrispCAD code, written on 2026-12-15; see document.ts and docs/FREECAD-IMPORT.md.
 import {t} from '@brickwright/cad-core';
-import {boolValue,enumValue,expressions,linkListValue,linkSubListValue,linkSubValue,linkValue,numberValue,placementValue,shapeFile,vectorValue,xlinkValue,IDENTITY_PLACEMENT} from './document.js';
+import {boolListValue,boolValue,enumValue,expressions,linkListValue,linkSubListValue,linkSubValue,linkValue,numberValue,placementListValue,placementValue,shapeFile,vectorListValue,vectorValue,xlinkValue,IDENTITY_PLACEMENT} from './document.js';
 import type {FreecadDocument,FreecadObject,FreecadPlacement,Vec3} from './document.js';
 import {child,childrenNamed} from './xml.js';
 import {sketchLoops} from './sketch.js';
@@ -43,7 +43,10 @@ export type FreecadStep=
  |{readonly kind:'fillet'|'chamfer';readonly object:FreecadObject;readonly shape?:string;
    /** The feature it rounds and that feature's edge names ("Edge7"). */
    readonly base?:string;/** The file of the base feature's stored shape, on which the edges are named. */readonly baseShape?:string;readonly edges:readonly string[];readonly allEdges:boolean;
-   readonly size:FreecadScalar;readonly chamferType?:string;readonly problem?:string}
+   readonly size:FreecadScalar;readonly size2?:FreecadScalar;readonly angle?:FreecadScalar;readonly flipDirection?:boolean;readonly chamferType?:string;readonly problem?:string}
+ |{readonly kind:'thickness';readonly object:FreecadObject;readonly shape?:string;
+   readonly base?:string;readonly baseShape?:string;readonly faces:readonly string[];
+   readonly size:FreecadScalar;readonly reversed:boolean;readonly join?:string;readonly mode?:string;readonly problem?:string}
  |{readonly kind:'other';readonly object:FreecadObject;readonly shape?:string;
    /** An additive or subtractive feature CrispCAD does not rebuild (revolution, groove, hole, loft …):
     * the tool shape FreeCAD stored for it (AddSubShape), and whether it is joined or cut. */
@@ -279,8 +282,23 @@ function featureStep(doc:FreecadDocument,object:FreecadObject,refs:ReadonlyMap<s
   const allEdges=!!boolValue(object.properties.get('UseAllEdges'));
   const chamferType=type==='PartDesign::Chamfer'?enumValue(object.properties.get('ChamferType')):undefined;
   const baseShape=base?shapeFile(doc.byName.get(base.object)?.properties.get('Shape')):undefined;
+  const extra=type==='PartDesign::Chamfer'?{
+   ...(chamferType!==undefined?{chamferType}:{}),
+   size2:scalar(object,'Size2',refs,'mm'),
+   angle:scalar(object,'Angle',refs,'deg'),
+   flipDirection:!!boolValue(object.properties.get('FlipDirection')),
+  }:{};
   return {kind:type==='PartDesign::Fillet'?'fillet':'chamfer',object,shape,base:base?.object,...(baseShape?{baseShape}:{}),edges:base?.subs.filter(s=>s)??[],allEdges,
-   size:scalar(object,type==='PartDesign::Fillet'?'Radius':'Size',refs,'mm'),...(chamferType!==undefined?{chamferType}:{})};
+   size:scalar(object,type==='PartDesign::Fillet'?'Radius':'Size',refs,'mm'),...extra};
+ }
+ if(type==='PartDesign::Thickness'){
+  const base=linkSubValue(object.properties.get('Base'));
+  const baseShape=base?shapeFile(doc.byName.get(base.object)?.properties.get('Shape')):undefined;
+  const join=enumValue(object.properties.get('Join'));
+  const mode=enumValue(object.properties.get('Mode'));
+  return {kind:'thickness',object,shape,base:base?.object,...(baseShape?{baseShape}:{}),faces:base?.subs.filter(s=>s)??[],
+   size:scalar(object,'Value',refs,'mm'),reversed:!!boolValue(object.properties.get('Reversed')),
+   ...(join!==undefined?{join}:{}),...(mode!==undefined?{mode}:{})};
  }
  return {kind:'other',object,shape,...tool};
 }
@@ -354,27 +372,36 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
   for(const member of linkListValue(object.properties.get('Group')))if(!parent.has(member))parent.set(member,object);
  const containerChain=(object:FreecadObject)=>{const chain:FreecadObject[]=[];for(let p=parent.get(object.name);p&&chain.length<64&&!chain.includes(p);p=parent.get(p.name))chain.unshift(p);return chain;};
  const usedBy=consumed(doc);
+ const linkElements=new Set<string>();
+ for(const object of doc.objects)if(object.type==='App::Link')for(const el of linkListValue(object.properties.get('ElementList')))linkElements.add(el);
  let construction=0,noShape=0;const noShapeTypes=new Set<string>();
  const visible=(object:FreecadObject)=>doc.views.get(object.name)?.visible??boolValue(object.properties.get('Visibility'));
+ const isScaled=(obj:FreecadObject)=>{
+  const s=numberValue(obj.properties.get('Scale')),sv=vectorValue(obj.properties.get('ScaleVector'));
+  return s!==undefined&&Math.abs(s-1)>1e-9||!!(sv&&sv.some(v=>Math.abs(v-1)>1e-9));
+ };
  for(const object of doc.objects){
   const type=object.type;
   const chain=containerChain(object);
   const inBody=chain.some(c=>c.type==='PartDesign::Body');
-  if(CONSTRUCTION.test(type)||inBody||CONTAINERS.has(type)){if(!CONTAINERS.has(type))construction++;continue;}
+  if(CONSTRUCTION.test(type)||inBody||CONTAINERS.has(type)||linkElements.has(object.name)){if(!CONTAINERS.has(type))construction++;continue;}
   if(type==='Spreadsheet::Sheet'||type==='App::VarSet'||type==='App::TextDocument'||type==='App::MaterialObjectPython'||type.startsWith('TechDraw::'))continue;
   if(type==='Sketcher::SketchObject'){if(!usedBy.has(object.name))leftOut.push({label:object.label,type,reason:t('a sketch on its own (no solid)')});continue;}
   if(type==='App::Link'){
    let placement=IDENTITY_PLACEMENT;
    for(const c of chain)if(c.type==='App::Part')placement=composePlacements(placement,placementValue(c.properties.get('Placement'))??IDENTITY_PLACEMENT);
-   const planLink=(linkObj:FreecadObject):FreecadLink|string=>{
+   const planLink=(linkObj:FreecadObject):FreecadLink[]|string=>{
+    const elCount=Math.floor(numberValue(linkObj.properties.get('ElementCount'))??0);
+    if(elCount>1000)return t('link arrays are not imported yet');
     let cur=linkObj,acc=IDENTITY_PLACEMENT,applyTarget=false;
     const seen=new Set<string>();
     for(let hop=0;hop<8;hop++){
      if(seen.has(cur.name))return t('the link refers to itself');
      seen.add(cur.name);
-     if((numberValue(cur.properties.get('ElementCount'))??0)>0)return t('link arrays are not imported yet');
-     const s=numberValue(cur.properties.get('Scale')),sv=vectorValue(cur.properties.get('ScaleVector'));
-     if(s!==undefined&&Math.abs(s-1)>1e-9||sv&&sv.some(v=>Math.abs(v-1)>1e-9))return t('scaled links are not imported yet');
+     if(hop>0&&(numberValue(cur.properties.get('ElementCount'))??0)>0)return t('link arrays are not imported yet');
+     if(isScaled(cur))return t('scaled links are not imported yet');
+     const scaleList=vectorListValue(cur.properties.get('ScaleList'));
+     if(scaleList==='binary'||scaleList.some(v=>v.some(c=>Math.abs(c-1)>1e-9)))return t('scaled links are not imported yet');
      const xlink=xlinkValue(cur.properties.get('LinkedObject'));
      if(xlink?.file)return t('links to objects in other files are not imported');
      if(!xlink?.object)return t('its linked object is missing');
@@ -386,8 +413,24 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
      acc=hop===0?lp:applyTarget?composePlacements(acc,lp):acc;
      applyTarget=hop===0?lt:applyTarget&&lt;
      if(next.type!=='App::Link'){
-      const view=doc.views.get(linkObj.name);
-      return {object:linkObj,name:linkObj.label,target:next.name,...(view?.color?{color:view.color}:{}),placement,linkPlacement:acc,linkTransform:applyTarget,hidden:visible(linkObj)===false,groups:chain.map(c=>c.label)};
+      const view=doc.views.get(linkObj.name),baseGroups=chain.map(c=>c.label),baseHidden=visible(linkObj)===false;
+      if(elCount<=0){
+       return [{object:linkObj,name:linkObj.label,target:next.name,...(view?.color?{color:view.color}:{}),placement,linkPlacement:acc,linkTransform:applyTarget,hidden:baseHidden,groups:baseGroups}];
+      }
+      const elNames=linkListValue(linkObj.properties.get('ElementList'));
+      const placements=placementListValue(linkObj.properties.get('PlacementList'));
+      const visList=boolListValue(linkObj.properties.get('VisibilityList'));
+      const out:FreecadLink[]=[];
+      for(let i=0;i<elCount;i++){
+       const elObj=elNames[i]?doc.byName.get(elNames[i]):undefined;
+       if(elObj&&isScaled(elObj))return t('scaled links are not imported yet');
+       const ep=(elObj?placementValue(elObj.properties.get('Placement')):undefined)??placements[i]??IDENTITY_PLACEMENT;
+       const elHidden=baseHidden||(elObj?visible(elObj)===false:visList[i]===false);
+       const elColor=(elObj?doc.views.get(elObj.name)?.color:undefined)??view?.color;
+       const elName=elObj?.label||`${linkObj.label} ${i+1}`;
+       out.push({object:linkObj,name:elName,target:next.name,...(elColor?{color:elColor}:{}),placement,linkPlacement:composePlacements(acc,ep),linkTransform:applyTarget,hidden:elHidden,groups:[...baseGroups,linkObj.label]});
+      }
+      return out;
      }
      cur=next;
     }
@@ -395,7 +438,7 @@ export function planFreecadImport(doc:FreecadDocument):FreecadPlan{
    };
    const resolved=planLink(object);
    if(typeof resolved==='string')leftOut.push({label:object.label,type,reason:resolved});
-   else links.push(resolved);
+   else links.push(...resolved);
    continue;
   }
   const shape=shapeFile(object.properties.get('Shape'));
