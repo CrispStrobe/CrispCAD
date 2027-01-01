@@ -18,7 +18,7 @@ import {IgesError} from './errors.js';
 import type {IgesEntity,IgesFile,IgesParameter} from './read.js';
 import {igesNumber,readIges} from './read.js';
 import type {Affine,Curve,Surface,V3} from './geometry.js';
-import {IDENTITY,add,apply,circleToNurbs,compose,cross,curvePoint,curveRange,curveSampleCount,curveToNurbs,determinant,dist,dot,invertSurface,len,linear,loopWinding,mul,nurbsIsoCurve,perpendicular,scaling,similarityScale,sub,surfaceDomain,surfacePoint,transformCurve,unit} from './geometry.js';
+import {IDENTITY,add,apply,compose,cross,curvePoint,curveRange,curveSampleCount,determinant,dist,dot,invertSurface,len,linear,loopWinding,mul,nurbsIsoCurve,nurbsMakeCompatible,perpendicular,scaling,similarityScale,sub,surfaceDomain,surfacePoint,transformCurve,unit} from './geometry.js';
 import type {StepBody,StepBound,StepEdge,StepFace,StepModel,StepShell} from './step.js';
 import {writeStep} from './step.js';
 
@@ -417,15 +417,19 @@ class Translator{
     // The generatrix ends at (LX, LY, LZ), given in this entity's definition space.
     const end=apply(a,this.point(e,p,1)),d=sub(end,start);
     if(!(len(d)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero-length generatrix.`);
-    return {surface:extrusionSurface(directrix,d),boundary:()=>{
-     const moved=transformCurve(directrix,{m:IDENTITY.m,t:d});
-     const [s0,s1]=curveRange(directrix),pa=curvePoint(directrix,s0),pb=curvePoint(directrix,s1);
-     return [{curve:directrix,reversed:false},{curve:{kind:'line',p:pb,q:add(pb,d)},reversed:false},{curve:moved,reversed:true},{curve:{kind:'line',p:pa,q:add(pa,d)},reversed:true}];
-    }};
+    return this.tabulatedOf(directrix,d);
    }
    default:
     return this.unsupported(e,t('this surface type is not supported.'));
   }
+ }
+ private tabulatedOf(directrix:Curve,d:V3):{surface:Surface;boundary:()=>Seg[]}{
+  return {surface:extrusionSurface(directrix,d),boundary:()=>[
+   {curve:directrix,reversed:false},
+   {curve:{kind:'line',p:curvePoint(directrix,curveRange(directrix)[1]),q:add(curvePoint(directrix,curveRange(directrix)[1]),d)},reversed:false},
+   {curve:transformCurve(directrix,{m:IDENTITY.m,t:d}),reversed:true},
+   {curve:{kind:'line',p:curvePoint(directrix,curveRange(directrix)[0]),q:add(curvePoint(directrix,curveRange(directrix)[0]),d)},reversed:true},
+  ]};
  }
  /** 190–198: the analytic surfaces a B-rep face may lie on (unbounded). */
  private analytic(e:IgesEntity,p:readonly IgesParameter[],a:Affine):Surface{
@@ -444,22 +448,18 @@ class Translator{
   }
  }
  private ruled(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
-  let c1=this.single(e,this.curve(this.ref(e,p,0),a),t('its first curve is a composite curve; only a single line, arc or B-spline curve is supported there.')),c2=this.single(e,this.curve(this.ref(e,p,1),a),t('its second curve is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+  const c1=this.single(e,this.curve(this.ref(e,p,0),a),t('its first curve is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+  let c2=this.single(e,this.curve(this.ref(e,p,1),a),t('its second curve is a composite curve; only a single line, arc or B-spline curve is supported there.'));
   if(this.int(e,p,2,0)===1)c2=reversedCurve(c2);
   const devflg=this.int(e,p,3,0);
-  let n1:Extract<Curve,{kind:'nurbs'}>,n2:Extract<Curve,{kind:'nurbs'}>;
-  if(c1.kind==='line'&&c2.kind==='line'){n1=curveToNurbs(c1);n2=curveToNurbs(c2);}
-  else if(c1.kind==='circle'&&c2.kind==='circle'&&Math.abs((c1.a1-c1.a0)-(c2.a1-c2.a0))<1e-9){n1=circleToNurbs(c1);n2=circleToNurbs(c2);}
-  else if(c1.kind==='nurbs'&&c2.kind==='nurbs'){
-   n1=normalized(c1);n2=normalized(c2);
-   if(n1.degree!==n2.degree||n1.knots.length!==n2.knots.length||n1.knots.some((k,i)=>Math.abs(k-n2.knots[i])>1e-9))
-    this.unsupported(e,t('its two B-spline curves have different degrees or knots; only compatible curves can be ruled exactly.'));
-   if(devflg!==1)this.notes.push(t`${describe(e)}: ruled by equal parameter (the file asks for equal arc length).`);
-  }else return this.unsupported(e,t('it rules curves of different kinds (or arcs of different sweep); only two lines, two arcs of equal sweep or two compatible B-spline curves can be ruled exactly.'));
+  const compat=nurbsMakeCompatible(c1,c2,Math.floor(MAX_IGES_POLES/2));
+  if(!compat)throw new IgesError(t`${describe(e)} has more than ${MAX_IGES_POLES} control points.`,'unsupported');
+  const [n1,n2]=compat;
+  if(devflg!==1&&(c1.kind==='nurbs'||c2.kind==='nurbs'||c1.kind!==c2.kind))this.notes.push(t`${describe(e)}: ruled by equal parameter (the file asks for equal arc length).`);
   const weights=n1.weights||n2.weights?n1.poles.map((_,i)=>[n1.weights?.[i]??1,n2.weights?.[i]??1]):null;
   const surface:Surface={kind:'nurbs',degreeU:n1.degree,degreeV:1,knotsU:[...n1.knots],knotsV:[0,0,1,1],poles:n1.poles.map((q,i)=>[q,n2.poles[i]]),weights};
   return {surface,boundary:()=>{
-   const [, b1]=curveRange(c1),[a1]=curveRange(c1),[a2,b2]=curveRange(c2);
+   const [a1,b1]=curveRange(c1),[a2,b2]=curveRange(c2);
    const segs:Seg[]=[{curve:c1,reversed:false}];
    const r1:Seg={curve:{kind:'line',p:curvePoint(c1,b1),q:curvePoint(c2,b2)},reversed:false};
    const r0:Seg={curve:{kind:'line',p:curvePoint(c1,a1),q:curvePoint(c2,a2)},reversed:true};
@@ -467,16 +467,18 @@ class Translator{
    return segs;
   }};
  }
- private revolution(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
+ private revolutionAxis(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
   const axisEntity=this.ref(e,p,0);
   if(axisEntity.type!==110)throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} is not a line (110).`);
   const axis=this.single(e,this.curve(axisEntity,a),t('its axis is a composite curve; only a single line is supported there.'));
   if(axis.kind!=='line')throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} is not a line (110).`);
-  const generatrix=this.single(e,this.curve(this.ref(e,p,1),a),t('its generatrix is a composite curve; only a single line, arc or B-spline curve is supported there.'));
   const sa=this.num(e,p,2,0),ta=this.num(e,p,3,2*Math.PI);
   if(!(ta>sa)||ta-sa>2*Math.PI+1e-9)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has invalid start and end angles.`);
   const o=axis.p,d=unit(sub(axis.q,axis.p));
   if(!(len(sub(axis.q,axis.p))>0))throw new IgesError(t`The IGES file is malformed: the axis of ${describe(e)} has zero length.`);
+  return {o,d,sa,ta};
+ }
+ private revolutionOf(o:V3,d:V3,sa:number,ta:number,generatrix:Curve){
   const surface=revolutionSurface(o,d,generatrix);
   return {surface,boundary:()=>{
    const [g0,g1]=curveRange(generatrix),ps=curvePoint(generatrix,g0),pe=curvePoint(generatrix,g1);
@@ -496,8 +498,36 @@ class Translator{
    return segs;
   }};
  }
+ private revolution(e:IgesEntity,p:readonly IgesParameter[],a:Affine){
+  const {o,d,sa,ta}=this.revolutionAxis(e,p,a);
+  const generatrix=this.single(e,this.curve(this.ref(e,p,1),a),t('its generatrix is a composite curve; only a single line, arc or B-spline curve is supported there.'));
+  return this.revolutionOf(o,d,sa,ta,generatrix);
+ }
 
  // ------------------------------------------------------------ faces
+ /** One or more faces from an untrimmed surface (120/122 expand composite generatrices/directrices). */
+ private facesOf(e:IgesEntity,parent:Affine):RawFace[]{
+  if(e.type===120){
+   const a=this.place(parent,e),p=this.params(e),{o,d,sa,ta}=this.revolutionAxis(e,p,a);
+   const segs=this.curve(this.ref(e,p,1),a);
+   if(!segs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an empty generatrix.`);
+   return segs.map(s=>{
+    const g=s.reversed?reversedCurve(s.curve):s.curve,{surface,boundary}=this.revolutionOf(o,d,sa,ta,g);
+    return {surface,loops:[{segs:boundary(),outer:true}],source:e,color:e.color};
+   });
+  }
+  if(e.type===122){
+   const a=this.place(parent,e),p=this.params(e),segs=this.curve(this.ref(e,p,0),a);
+   if(!segs.length)throw new IgesError(t`The IGES file is malformed: ${describe(e)} has an empty directrix.`);
+   const start=segPoint(segs[0],0),end=apply(a,this.point(e,p,1)),d=sub(end,start);
+   if(!(len(d)>0))throw new IgesError(t`The IGES file is malformed: ${describe(e)} has a zero-length generatrix.`);
+   return segs.map(s=>{
+    const c=s.reversed?reversedCurve(s.curve):s.curve,{surface,boundary}=this.tabulatedOf(c,d);
+    return {surface,loops:[{segs:boundary(),outer:true}],source:e,color:e.color};
+   });
+  }
+  return [this.face(e,parent)];
+ }
  /** A trimmed (144), bounded (143) or untrimmed surface as one face. */
  private face(e:IgesEntity,parent:Affine):RawFace{
   const a=this.place(parent,e),p=this.params(e);
@@ -508,8 +538,8 @@ class Translator{
    if(n1===0){
     if(!boundary)this.unsupported(e,t('its surface is unbounded and the trimmed surface gives no outer boundary.'));
     loops.push({segs:boundary(),outer:true});
-   }else loops.push({segs:this.boundaryCurve(this.ref(e,p,3),a,surface),outer:true});
-   for(let i=0;i<n2;i++)loops.push({segs:this.boundaryCurve(this.ref(e,p,4+i),a,surface),outer:false});
+   }else loops.push({segs:this.boundaryCurve(this.ref(e,p,3),a,surface,s.type),outer:true});
+   for(let i=0;i<n2;i++)loops.push({segs:this.boundaryCurve(this.ref(e,p,4+i),a,surface,s.type),outer:false});
    return {surface,loops,source:e,color:e.color};
   }
   if(e.type===143){
@@ -537,23 +567,57 @@ class Translator{
   return {surface,loops:[{segs:boundary(),outer:true}],source:e,color:e.color};
  }
  /** A 142 curve on a surface (or a plain curve) bounding a trimmed surface. */
- private boundaryCurve(e:IgesEntity,a:Affine,surface:Surface):Seg[]{
+ private boundaryCurve(e:IgesEntity,a:Affine,surface:Surface,surfaceType=0):Seg[]{
   if(e.type!==142)return this.curve(e,a);
   const ac=this.place(a,e),p=this.params(e),c=this.int(e,p,3,0);
   if(c)return this.curve(this.ref(e,p,3),ac);
-  // Only a parameter-space curve: exact where it runs along iso-parameter lines of a B-spline surface.
+  // Only a parameter-space curve: exact for any 2D curve on a 190 plane, and for straight
+  // iso-parameter lines on B-spline or analytic surfaces (192–198).
   const b=this.int(e,p,2,0);
-  if(!b||surface.kind!=='nurbs')this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+  const pspaceMsg=t('the trimming curve has only a parameter-space form, which is supported for 2D curves on plane surfaces (190) and straight iso-parameter lines on B-spline or analytic surfaces (192–198) only.');
+  if(!b)this.unsupported(e,pspaceMsg);
   const segs=this.curve(this.ref(e,p,2),IDENTITY);
-  return segs.map(s=>{
+  const sc=scaleOf(a);
+  if(surface.kind==='plane'&&surfaceType===190){
+   const y=cross(surface.n,surface.x);
+   const map:Affine={m:[surface.x[0]*sc,y[0]*sc,surface.n[0]*sc,surface.x[1]*sc,y[1]*sc,surface.n[1]*sc,surface.x[2]*sc,y[2]*sc,surface.n[2]*sc],t:surface.o};
+   return segs.map(s=>({curve:transformCurve(s.curve,map),reversed:s.reversed}));
+  }
+  const analyticOk=(surface.kind==='cylinder'&&surfaceType===192)||(surface.kind==='cone'&&surfaceType===194)||(surface.kind==='sphere'&&surfaceType===196)||(surface.kind==='torus'&&surfaceType===198);
+  if(surface.kind!=='nurbs'&&!analyticOk)this.unsupported(e,pspaceMsg);
+  return segs.flatMap(s=>{
    const [r0,r1]=curveRange(s.curve),from=segPoint(s,0),to=segPoint(s,1);
-   if(s.curve.kind!=='line'&&!(s.curve.kind==='nurbs'&&s.curve.degree===1&&s.curve.poles.length===2)||(r0===r1))
-    this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+   if((s.curve.kind!=='line'&&!(s.curve.kind==='nurbs'&&s.curve.degree===1&&s.curve.poles.length===2))||r0===r1)this.unsupported(e,pspaceMsg);
    const tol=1e-9*Math.max(1,Math.abs(from[0])+Math.abs(from[1]));
-   let iso:Curve;
-   if(Math.abs(from[0]-to[0])<=tol){const c2=nurbsIsoCurve(surface,'u',from[0]);iso={kind:'nurbs',...c2,t0:Math.min(from[1],to[1]),t1:Math.max(from[1],to[1])};return {curve:iso,reversed:from[1]>to[1]};}
-   if(Math.abs(from[1]-to[1])<=tol){const c2=nurbsIsoCurve(surface,'v',from[1]);iso={kind:'nurbs',...c2,t0:Math.min(from[0],to[0]),t1:Math.max(from[0],to[0])};return {curve:iso,reversed:from[0]>to[0]};}
-   return this.unsupported(e,t('the trimming curve has only a parameter-space form, which is supported for straight iso-parameter lines on B-spline surfaces only.'));
+   const constU=Math.abs(from[0]-to[0])<=tol,constV=Math.abs(from[1]-to[1])<=tol;
+   if(!constU&&!constV)this.unsupported(e,pspaceMsg);
+   if(surface.kind==='nurbs'){
+    if(constU){const c2=nurbsIsoCurve(surface,'u',from[0]);return [{curve:{kind:'nurbs',...c2,t0:Math.min(from[1],to[1]),t1:Math.max(from[1],to[1])},reversed:from[1]>to[1]}];}
+    const c2=nurbsIsoCurve(surface,'v',from[1]);return [{curve:{kind:'nurbs',...c2,t0:Math.min(from[0],to[0]),t1:Math.max(from[0],to[0])},reversed:from[0]>to[0]}];
+   }
+   const arc=(center:V3,normal:V3,refX:V3,radius:number,a0:number,a1:number):Seg[]=>{
+    if(radius<=1e-9*Math.max(1,len(center)))return [];
+    return [{curve:{kind:'circle',c:center,n:normal,x:refX,r:radius,a0:Math.min(a0,a1),a1:Math.max(a0,a1)},reversed:a0>a1}];
+   };
+   if(surface.kind==='cylinder'){
+    if(constU)return [{curve:{kind:'line',p:surfacePoint(surface,from[0],from[1]*sc),q:surfacePoint(surface,from[0],to[1]*sc)},reversed:false}];
+    return arc(add(surface.o,mul(surface.z,from[1]*sc)),surface.z,surface.x,surface.r,from[0],to[0]);
+   }
+   if(surface.kind==='cone'){
+    if(constU)return [{curve:{kind:'line',p:surfacePoint(surface,from[0],from[1]*sc),q:surfacePoint(surface,from[0],to[1]*sc)},reversed:false}];
+    const rad=surface.r+from[1]*sc*Math.tan(surface.semiAngle);
+    return arc(add(surface.o,mul(surface.z,from[1]*sc)),surface.z,surface.x,rad,from[0],to[0]);
+   }
+   const y=cross(surface.z,surface.x);
+   if(surface.kind==='sphere'){
+    if(constV)return arc(add(surface.o,mul(surface.z,surface.r*Math.sin(from[1]))),surface.z,surface.x,surface.r*Math.cos(from[1]),from[0],to[0]);
+    const mX=add(mul(surface.x,Math.cos(from[0])),mul(y,Math.sin(from[0])));
+    return arc(surface.o,cross(mX,surface.z),mX,surface.r,from[1],to[1]);
+   }
+   // torus
+   if(constV)return arc(add(surface.o,mul(surface.z,surface.minor*Math.sin(from[1]))),surface.z,surface.x,surface.major+surface.minor*Math.cos(from[1]),from[0],to[0]);
+   const mX=add(mul(surface.x,Math.cos(from[0])),mul(y,Math.sin(from[0])));
+   return arc(add(surface.o,mul(mX,surface.major)),cross(mX,surface.z),mX,surface.minor,from[1],to[1]);
   });
  }
  /** The faces of a shell (514), with the file's orientation flags. */
@@ -634,7 +698,7 @@ class Translator{
     skip(e,t('a subfigure definition without an instance'));
    }else if(SURFACES.has(e.type)){
     if(e.type===108&&e.form!==1||e.type>=190){skip(e,t('an unbounded surface'));return;}
-    pool.push(this.face(e,a));
+    pool.push(...this.facesOf(e,a));
    }else if(CURVES.has(e.type))skip(e,t('wireframe geometry (curves and points are not imported)'));
    else if(e.type===124||e.type===314||e.type===406||e.type===402||e.type===0)skip(e,t('not geometry'));
    else if(e.type>=200)skip(e,t('annotation or structure, not geometry'));
@@ -1028,12 +1092,6 @@ function reversedCurve(c:Curve):Curve{
  const [a,b]=[c.t0,c.t1],m=c.knots.length;
  const knots=c.knots.map((_,i)=>-c.knots[m-1-i]);
  return {kind:'nurbs',degree:c.degree,knots,poles:[...c.poles].reverse(),weights:c.weights?[...c.weights].reverse():null,t0:-b,t1:-a};
-}
-/** A B-spline reparameterised onto [0, 1] over its range (knots outside the range kept as they map). */
-function normalized(c:Extract<Curve,{kind:'nurbs'}>):Extract<Curve,{kind:'nurbs'}>{
- const a=c.knots[c.degree],b=c.knots[c.poles.length];
- if(Math.abs(c.t0-a)>1e-9*(Math.abs(a)+1)||Math.abs(c.t1-b)>1e-9*(Math.abs(b)+1))return c;
- return {...c,knots:c.knots.map(k=>(k-a)/(b-a)),t0:0,t1:1};
 }
 function rotation(o:V3,d:V3,angle:number):Affine{
  const c=Math.cos(angle),s=Math.sin(angle),[x,y,z]=d,C=1-c;

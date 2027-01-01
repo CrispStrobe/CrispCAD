@@ -11,6 +11,32 @@ Newest first.
 
 ## 2026-12-31
 
+### IGES 5.3 universal ruled surfaces (`118`), composite `120`/`122` profiles, and analytic `190`–`198` parameter-space trims (`142`) (P60)
+
+- **Clean-room NURBS compatibility & universal ruled surfaces (`packages/exact/src/iges/geometry.ts`, `translate.ts`):**
+  Added exact homogeneous-coordinate `nurbsClampRange`, `nurbsElevateDegree`, and
+  `nurbsMakeCompatible` (Boehm knot insertion + piecewise Bézier degree elevation + knot-vector
+  unification). IGES entity `118` (Ruled Surface) now lowers any pair of supported curves
+  (line-to-arc, unequal-sweep arcs, and B-splines of differing degrees, knot vectors, or trimmed
+  ranges) to an exact rational B-spline surface.
+- **Composite generatrix/directrix expansion (`packages/exact/src/iges/translate.ts`):**
+  Added `facesOf()` expansion for untrimmed surfaces of revolution (`120`) and tabulated
+  cylinders (`122`) driven by `102` composite curves or `106` polylines, emitting one smooth
+  analytic/revolved/extruded face per segment for closed-shell stitching (e.g., multi-step shafts
+  and extruded rounded slots).
+- **Analytic parameter-space-only `142` trimming (`packages/exact/src/iges/translate.ts`, `docs/IGES-IMPORT.md`, `de-iges-import.ts`):**
+  Extended `boundaryCurve()` for `142` curves with `CPTR = 0, BPTR ≠ 0` to lift any 2D trimming
+  curve exactly onto `190` plane surfaces (honoring global unit and transform scale) and straight
+  iso-parameter lines onto analytic `192`–`198` cylinders, cones, spheres, and tori (in addition
+  to B-spline surfaces). Updated `docs/IGES-IMPORT.md` and German IGES translations. No document
+  schema bump.
+
+Verified locally: `npm run check:i18n` (8,874 German messages, 10,021 references),
+`npm run build:packages`, and 22/22 Vitest in `tests/iges-import.test.ts` (including incompatible
+deg-2↔deg-3 ruled B-splines, quarter-circle-to-line duct transition, composite `120` stepped
+shaft, composite `122` extruded slot, and inch-scaled `190`/`192` parameter-space-only `142`
+cylinder to `< 1e-8`).
+
 ### Exact 3D `minkowski`, convex-polygon `minkowski2d`, oriented 8-sphere box `hull`, and Manifold off-origin `minkowskiSum` fix (P59)
 
 - **Exact 3D `minkowski(...)` lowering (`packages/exact/src/lower-cad-script.ts`):**

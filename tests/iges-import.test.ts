@@ -304,6 +304,126 @@ describe('the report and the refusals',()=>{
   expect(roots[1].kind==='instance'?roots[1].transform.position:[0,0,0]).toEqual([50,0,0]);
   s4.dispose();
  },120_000);
+ it('imports ruled surfaces (118) with incompatible curves, composite 120/122 profiles, and analytic 190/192 parameter-space-only 142 trims (P60)',async()=>{
+  const enc=(s:string)=>new TextEncoder().encode(s);
+  const mk=()=>({entities:[] as {type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]}[]});
+  const push=(m:ReturnType<typeof mk>,e:{type:number;form?:number;params:(number|ReturnType<typeof ref>)[];status?:[number,number,number,number]})=>{m.entities.push(e);return m.entities.length;};
+
+  // 1a. Ruled 118 between incompatible B-splines (deg-2 1-span parabola at z=0 ruled to deg-3 2-span same parabola at z=8).
+  const r1=mk();
+  const b0=push(r1,{type:126,params:[2,2,0,0,1,0, 0,0,0,1,1,1, 1,1,1, 0,0,0, 5,2,0, 10,0,0, 0,1, 0,0,1]});
+  const b8=push(r1,{type:126,params:[6,3,0,0,1,0, 0,0,0,0,0.5,0.5,0.5,1,1,1,1, 1,1,1,1,1,1,1, 0,0,8, 5/3,2/3,8, 10/3,1,8, 5,1,8, 20/3,1,8, 25/3,2/3,8, 10,0,8, 0,1, 0,0,1]});
+  push(r1,{type:118,params:[ref(b0),ref(b8),0,1]});
+  const back0=push(r1,{type:110,params:[10,0,0,0,0,0]});
+  const back8=push(r1,{type:110,params:[10,0,8,0,0,8]});
+  const backR=push(r1,{type:110,params:[10,0,0,10,0,8]});
+  const backL=push(r1,{type:110,params:[0,0,8,0,0,0]});
+  const backLoop=push(r1,{type:102,params:[4,ref(back0),ref(backL),ref(back8),ref(backR)]});
+  push(r1,{type:108,form:1,params:[0,1,0,0,ref(backLoop),0,0,0,0]});
+  const cap0Loop=push(r1,{type:102,params:[2,ref(b0),ref(back0)]});
+  push(r1,{type:108,form:1,params:[0,0,1,0,ref(cap0Loop),0,0,0,0]});
+  const cap8Loop=push(r1,{type:102,params:[2,ref(b8),ref(back8)]});
+  push(r1,{type:108,form:1,params:[0,0,1,8,ref(cap8Loop),0,0,0,0]});
+  const s1=createCadSession(undefined,{kernels});
+  await runIgesImport(s1,host,{name:'ruled-incompat.igs',bytes:enc(writeIgesFixture(r1))});
+  const n1=s1.state.document.nodes[s1.state.document.roots[0]];
+  expect(n1.kind).toBe('exact-body');
+  expect(rel(n1.kind==='exact-body'?n1.measures.volume:0,160/3)).toBeLessThan(1e-7);
+  s1.dispose();
+
+  // 1b. Ruled 118 from a 100 quarter-circle arc (z=0) to a 110 straight hypotenuse (z=10): square-to-round transition.
+  const r2=mk();
+  const arc0=push(r2,{type:100,params:[0, 0,0, 5,0, 0,5]});
+  const hyp=push(r2,{type:110,params:[5,0,10, 0,5,10]});
+  push(r2,{type:118,params:[ref(arc0),ref(hyp),0,1]});
+  const bx=push(r2,{type:110,params:[0,0,0, 5,0,0]});
+  const by=push(r2,{type:110,params:[0,5,0, 0,0,0]});
+  const botLoop=push(r2,{type:102,params:[3,ref(bx),ref(arc0),ref(by)]});
+  push(r2,{type:108,form:1,params:[0,0,1,0,ref(botLoop),0,0,0,0]});
+  const tx=push(r2,{type:110,params:[0,0,10, 5,0,10]});
+  const ty=push(r2,{type:110,params:[0,5,10, 0,0,10]});
+  const topLoop=push(r2,{type:102,params:[3,ref(tx),ref(hyp),ref(ty)]});
+  push(r2,{type:108,form:1,params:[0,0,1,10,ref(topLoop),0,0,0,0]});
+  const v0=push(r2,{type:110,params:[0,0,0, 0,0,10]});
+  const vx=push(r2,{type:110,params:[5,0,0, 5,0,10]});
+  const vy=push(r2,{type:110,params:[0,5,0, 0,5,10]});
+  const sideX=push(r2,{type:102,params:[4,ref(bx),ref(vx),ref(tx),ref(v0)]});
+  push(r2,{type:108,form:1,params:[0,1,0,0,ref(sideX),0,0,0,0]});
+  const sideY=push(r2,{type:102,params:[4,ref(by),ref(v0),ref(ty),ref(vy)]});
+  push(r2,{type:108,form:1,params:[1,0,0,0,ref(sideY),0,0,0,0]});
+  const s2=createCadSession(undefined,{kernels});
+  await runIgesImport(s2,host,{name:'ruled-arc-line.igs',bytes:enc(writeIgesFixture(r2))});
+  const n2=s2.state.document.nodes[s2.state.document.roots[0]];
+  expect(n2.kind).toBe('exact-body');
+  // Volume lies strictly between triangular prism (125) and quarter-cylinder (196.35).
+  expect(n2.kind==='exact-body'?n2.measures.volume:0).toBeCloseTo(159.9208,3);
+  s2.dispose();
+
+  // 2a. Composite 102 generatrix in a single 120 surface of revolution (stepped shaft).
+  const rev=mk();
+  const axis=push(rev,{type:110,params:[0,0,0,0,0,1]});
+  const rSegs=[[[0,0,0],[8,0,0]],[[8,0,0],[8,0,4]],[[8,0,4],[5,0,4]],[[5,0,4],[5,0,10]],[[5,0,10],[0,0,10]]].map(([a,b])=>push(rev,{type:110,params:[...a,...b]}));
+  const rComp=push(rev,{type:102,params:[rSegs.length,...rSegs.map(ref)]});
+  push(rev,{type:120,params:[ref(axis),ref(rComp),0,2*Math.PI]});
+  const s3=createCadSession(undefined,{kernels});
+  await runIgesImport(s3,host,{name:'shaft-composite-120.igs',bytes:enc(writeIgesFixture(rev))});
+  const n3=s3.state.document.nodes[s3.state.document.roots[0]];
+  expect(n3.kind).toBe('exact-body');
+  expect(rel(n3.kind==='exact-body'?n3.measures.volume:0,406*Math.PI)).toBeLessThan(1e-8);
+  expect(rel(n3.kind==='exact-body'?n3.measures.area:0,252*Math.PI)).toBeLessThan(1e-8);
+  s3.dispose();
+
+  // 2b. Composite 102 directrix (slot: 2 lines + 2 semicircles) in a single 122 tabulated cylinder + 108 caps.
+  const tab=mk();
+  const slotLoop=(z:number)=>{
+   const e1=push(tab,{type:110,params:[-6,-3,z,6,-3,z]});
+   const e2=push(tab,{type:100,params:[z, 6,0, 6,-3, 6,3]});
+   const e3=push(tab,{type:110,params:[6,3,z,-6,3,z]});
+   const e4=push(tab,{type:100,params:[z, -6,0, -6,3, -6,-3]});
+   return push(tab,{type:102,params:[4,ref(e1),ref(e2),ref(e3),ref(e4)]});
+  };
+  const slot0=slotLoop(0),slot5=slotLoop(5);
+  push(tab,{type:122,params:[ref(slot0),-6,-3,5]});
+  push(tab,{type:108,form:1,params:[0,0,1,0,ref(slot0),0,0,0,0]});
+  push(tab,{type:108,form:1,params:[0,0,1,5,ref(slot5),0,0,0,0]});
+  const s4=createCadSession(undefined,{kernels});
+  await runIgesImport(s4,host,{name:'slot-composite-122.igs',bytes:enc(writeIgesFixture(tab))});
+  const n4=s4.state.document.nodes[s4.state.document.roots[0]];
+  expect(n4.kind).toBe('exact-body');
+  expect(rel(n4.kind==='exact-body'?n4.measures.volume:0,5*(72+9*Math.PI))).toBeLessThan(1e-8);
+  expect(rel(n4.kind==='exact-body'?n4.measures.area:0,2*(72+9*Math.PI)+5*(24+6*Math.PI))).toBeLessThan(1e-8);
+  s4.dispose();
+
+  // 3. Parameter-space-only 142 trims (CPTR=0, BPTR!=0) on 190 planes and 192 cylinder (in inches).
+  const ps=mk();
+  const p0=push(ps,{type:116,params:[0,0,0,0],status:[0,1,0,0]});
+  const pTop=push(ps,{type:116,params:[0,0,10,0],status:[0,1,0,0]});
+  const dZ=push(ps,{type:123,params:[0,0,1],status:[0,1,0,0]});
+  const dNZ=push(ps,{type:123,params:[0,0,-1],status:[0,1,0,0]});
+  const dX=push(ps,{type:123,params:[1,0,0],status:[0,1,0,0]});
+  const cylS=push(ps,{type:192,form:1,params:[ref(p0),ref(dZ),5,ref(dX)],status:[0,1,0,0]});
+  const uv1=push(ps,{type:110,params:[0,0,0, 2*Math.PI,0,0],status:[0,1,5,0]});
+  const uv2=push(ps,{type:110,params:[2*Math.PI,0,0, 2*Math.PI,10,0],status:[0,1,5,0]});
+  const uv3=push(ps,{type:110,params:[2*Math.PI,10,0, 0,10,0],status:[0,1,5,0]});
+  const uv4=push(ps,{type:110,params:[0,10,0, 0,0,0],status:[0,1,5,0]});
+  const uvRect=push(ps,{type:102,params:[4,ref(uv1),ref(uv2),ref(uv3),ref(uv4)],status:[0,1,5,0]});
+  const cylTrim=push(ps,{type:142,params:[0,ref(cylS),ref(uvRect),0,1],status:[0,1,0,0]});
+  push(ps,{type:144,params:[ref(cylS),1,0,ref(cylTrim)]});
+  for(const [pt,norm] of [[p0,dNZ],[pTop,dZ]] as const){
+   const pl=push(ps,{type:190,form:1,params:[ref(pt),ref(norm),ref(dX)],status:[0,1,0,0]});
+   const uvCirc=push(ps,{type:100,params:[0, 0,0, 5,0, 5,0],status:[0,1,5,0]});
+   const plTrim=push(ps,{type:142,params:[0,ref(pl),ref(uvCirc),0,1],status:[0,1,0,0]});
+   push(ps,{type:144,params:[ref(pl),1,0,ref(plTrim)]});
+  }
+  const s5=createCadSession(undefined,{kernels});
+  await runIgesImport(s5,host,{name:'analytic-pspace-142.igs',bytes:enc(writeIgesFixture({units:{flag:1,name:'IN'},entities:ps.entities}))});
+  const n5=s5.state.document.nodes[s5.state.document.roots[0]];
+  expect(n5.kind).toBe('exact-body');
+  const R=5*25.4,H=10*25.4;
+  expect(rel(n5.kind==='exact-body'?n5.measures.volume:0,Math.PI*R*R*H)).toBeLessThan(1e-8);
+  expect(rel(n5.kind==='exact-body'?n5.measures.area:0,2*Math.PI*R*H+2*Math.PI*R*R)).toBeLessThan(1e-8);
+  s5.dispose();
+ },120_000);
 });
 
 describe('stored like STEP bodies: exact work, persistence and Undo',()=>{

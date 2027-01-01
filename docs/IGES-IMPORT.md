@@ -40,15 +40,18 @@ SHA-256 `94527f4a0faadbd9f03b24599442dae61d0f400f69d82ee2a1fa6b57a70a8743`.
   boundary) rational B-spline surfaces (128), ruled surfaces (118), surfaces of revolution (120),
   tabulated cylinders (122) and bounded planes (108 form 1). Faces of a B-rep may also lie on
   unbounded planes (108) and the analytic surfaces 190–198 (plane, cylinder, cone, sphere, torus).
-- **Curves** bounding faces: lines (110), circular arcs (100), composite curves (102), polylines
-  (copious data 106 forms 11–13 and 63) and rational B-spline curves (126). A trimming curve given
-  only in parameter space is supported where it is a straight iso-parameter line of a B-spline
-  surface.
+- **Curves** bounding faces: lines (110), circular arcs (100), conic arcs (104), composite curves
+  (102), polylines (copious data 106 forms 11–13 and 63), parametric spline curves (112) and
+  rational B-spline curves (126). A trimming curve given only in parameter space is supported for
+  any 2D curve on a plane surface (190) and for straight iso-parameter lines on B-spline or
+  analytic surfaces (192–198).
 
 Surfaces are written as the STEP surface they are: surfaces of revolution as planes, cylinders,
 cones, spheres or tori where they are one, else `SURFACE_OF_REVOLUTION`; tabulated cylinders as
-planes or cylinders, else `SURFACE_OF_LINEAR_EXTRUSION`; ruled surfaces as rational B-spline
-surfaces (exact for two lines, two arcs of equal sweep, or two compatible B-spline curves).
+planes or cylinders, else `SURFACE_OF_LINEAR_EXTRUSION`; untrimmed surfaces of revolution (120) and
+tabulated cylinders (122) with composite (102) or polyline (106) generatrices/directrices expand
+into one smooth face per segment; ruled surfaces (118) as exact rational B-spline surfaces for any
+two supported curves (automatic degree elevation, subcurve clamping, and knot refinement).
 
 Every face boundary is oriented on its own surface, in the surface's parameters (signed area,
 with seams, poles and apexes handled), and neighbouring faces are oriented against each other, so
@@ -61,7 +64,7 @@ to lie on its surface.
   text that is not IGES, malformed or cut short; no closed solid; surfaces that do not close into
   a solid (open sheets: the exact kernel stores closed solids only); geometry it cannot carry over
   exactly (offset curves and surfaces 130/140, CSG
-  solids 150–184, composite generatrices); a boundary off its surface; and the limits below.
+  solids 150–184, composite generatrices on trimmed faces); a boundary off its surface; and the limits below.
 - Left out and listed in the import's output, by entity type and directory entry: wireframe
   curves and points not used by a solid, annotation and structure (2xx, 3xx, 4xx), hidden (blanked)
   and construction geometry, unbounded surfaces on their own, open shells, subfigure definitions

@@ -173,6 +173,126 @@ export function curveToNurbs(c:Curve):Extract<Curve,{kind:'nurbs'}>{
  if(c.kind==='circle')return circleToNurbs(c);
  return {kind:'nurbs',degree:1,knots:[0,0,1,1],poles:[c.p,c.q],weights:null,t0:0,t1:1};
 }
+type H4=[number,number,number,number];
+const toH4=(c:Nurbs1):H4[]=>c.poles.map((p,i)=>{const w=c.weights?c.weights[i]:1;return [p[0]*w,p[1]*w,p[2]*w,w];});
+const lerp4=(a:H4,b:H4,t:number):H4=>[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t,a[2]+(b[2]-a[2])*t,a[3]+(b[3]-a[3])*t];
+function fromH4(degree:number,knots:number[],pw:H4[]):Nurbs1{
+ const poles:V3[]=pw.map(h=>[h[0]/h[3],h[1]/h[3],h[2]/h[3]]);
+ const weights=pw.map(h=>h[3]);
+ const rational=weights.some(w=>Math.abs(w-weights[0])>1e-12*Math.abs(weights[0]));
+ return {degree,knots,poles,weights:rational?weights:null};
+}
+function insertKnotOnce(degree:number,knots:number[],pw:H4[],u:number):{knots:number[];pw:H4[]}{
+ const n=pw.length-1;
+ let k=degree;
+ while(k<n&&knots[k+1]<=u)k++;
+ const nextKnots=[...knots.slice(0,k+1),u,...knots.slice(k+1)];
+ const nextPw:H4[]=new Array(pw.length+1);
+ for(let i=0;i<=k-degree;i++)nextPw[i]=pw[i];
+ for(let i=k-degree+1;i<=k;i++){
+  const denom=knots[i+degree]-knots[i],alpha=denom>0?(u-knots[i])/denom:0;
+  nextPw[i]=lerp4(pw[i-1],pw[i],alpha);
+ }
+ for(let i=k+1;i<=n+1;i++)nextPw[i]=pw[i-1];
+ return {knots:nextKnots,pw:nextPw};
+}
+/** Clamp a NURBS curve onto its active range [t0, t1] and reparameterize onto [0, 1] (exact). */
+export function nurbsClampRange(c:Extract<Curve,{kind:'nurbs'}>):Extract<Curve,{kind:'nurbs'}>{
+ const p=c.degree;
+ let knots=[...c.knots],pw=toH4(c);
+ const a=c.t0,b=c.t1,spanLen=Math.max(1,Math.abs(b-a),Math.abs(a),Math.abs(b)),eps=1e-11*spanLen;
+ const countAt=(u:number)=>knots.reduce((n,k)=>n+(Math.abs(k-u)<=eps?1:0),0);
+ const needStart=a>knots[p]+eps||knots[0]<a-eps;
+ if(needStart){
+  const cur=countAt(a);
+  for(let m=cur;m<p;m++)({knots,pw}=insertKnotOnce(p,knots,pw,a));
+  const idx=knots.findIndex(k=>Math.abs(k-a)<=eps);
+  pw=pw.slice(idx-1);
+  knots=[a,...knots.slice(idx)];
+ }
+ const needEnd=b<knots[pw.length]-eps||knots[knots.length-1]>b+eps;
+ if(needEnd){
+  const cur=countAt(b);
+  for(let m=cur;m<p;m++)({knots,pw}=insertKnotOnce(p,knots,pw,b));
+  const idx=knots.findIndex(k=>Math.abs(k-b)<=eps);
+  pw=pw.slice(0,idx);
+  knots=[...knots.slice(0,idx+p),b];
+ }
+ const u0=knots[p],u1=knots[pw.length],inv=1/(u1-u0);
+ const normKnots=knots.map(k=>Math.max(0,Math.min(1,(k-u0)*inv)));
+ for(let i=0;i<=p;i++)normKnots[i]=0;
+ for(let i=pw.length;i<normKnots.length;i++)normKnots[i]=1;
+ return {kind:'nurbs',...fromH4(p,normKnots,pw),t0:0,t1:1};
+}
+/** Elevate a clamped [0, 1] NURBS curve from its degree to `targetDegree` in homogeneous space (exact). */
+export function nurbsElevateDegree(c:Extract<Curve,{kind:'nurbs'}>,targetDegree:number):Extract<Curve,{kind:'nurbs'}>{
+ const p=c.degree;
+ if(targetDegree<=p)return c;
+ let knots=[...c.knots],pw=toH4(c);
+ const eps=1e-11;
+ const interior:number[]=[];
+ for(let i=p+1;i<pw.length;i++){
+  const u=knots[i];
+  if(u>eps&&u<1-eps&&(!interior.length||u-interior[interior.length-1]>eps))interior.push(u);
+ }
+ for(const u of interior){
+  const cur=knots.reduce((n,k)=>n+(Math.abs(k-u)<=eps?1:0),0);
+  for(let m=cur;m<p;m++)({knots,pw}=insertKnotOnce(p,knots,pw,u));
+ }
+ const segs=interior.length+1,q=targetDegree;
+ const outPw:H4[]=[];
+ for(let s=0;s<segs;s++){
+  let seg=pw.slice(s*p,s*p+p+1);
+  for(let d=p;d<q;d++){
+   const next:H4[]=[seg[0]];
+   for(let i=1;i<=d;i++)next.push(lerp4(seg[i],seg[i-1],i/(d+1)));
+   next.push(seg[d]);
+   seg=next;
+  }
+  if(s===0)outPw.push(...seg);
+  else outPw.push(...seg.slice(1));
+ }
+ const outKnots:number[]=[];
+ for(let i=0;i<=q;i++)outKnots.push(0);
+ for(const u of interior)for(let i=0;i<q;i++)outKnots.push(u);
+ for(let i=0;i<=q;i++)outKnots.push(1);
+ return {kind:'nurbs',...fromH4(q,outKnots,outPw),t0:0,t1:1};
+}
+/** Make two curves compatible NURBS curves (identical degree and clamped [0, 1] knot vector) for exact ruling. */
+export function nurbsMakeCompatible(c1:Curve,c2:Curve,maxPoles:number):[Extract<Curve,{kind:'nurbs'}>,Extract<Curve,{kind:'nurbs'}>]|null{
+ let a=nurbsClampRange(curveToNurbs(c1)),b=nurbsClampRange(curveToNurbs(c2));
+ const deg=Math.max(a.degree,b.degree);
+ if(a.degree<deg)a=nurbsElevateDegree(a,deg);
+ if(b.degree<deg)b=nurbsElevateDegree(b,deg);
+ const eps=1e-9;
+ const collect=(knots:readonly number[],count:number)=>{
+  const list:{u:number;mult:number}[]=[];
+  for(let i=deg+1;i<count;i++){
+   const u=knots[i];
+   if(u<=eps||u>=1-eps)continue;
+   const last=list[list.length-1];
+   if(last&&Math.abs(last.u-u)<=eps)last.mult++;
+   else list.push({u,mult:1});
+  }
+  return list;
+ };
+ const ka=collect(a.knots,a.poles.length),kb=collect(b.knots,b.poles.length);
+ const merged:{u:number;multA:number;multB:number}[]=[];
+ let ia=0,ib=0;
+ while(ia<ka.length||ib<kb.length){
+  if(ia<ka.length&&(ib>=kb.length||ka[ia].u<kb[ib].u-eps)){merged.push({u:ka[ia].u,multA:ka[ia].mult,multB:0});ia++;}
+  else if(ib<kb.length&&(ia>=ka.length||kb[ib].u<ka[ia].u-eps)){merged.push({u:kb[ib].u,multA:0,multB:kb[ib].mult});ib++;}
+  else{merged.push({u:(ka[ia].u+kb[ib].u)/2,multA:ka[ia].mult,multB:kb[ib].mult});ia++;ib++;}
+ }
+ let knotsA=[...a.knots],pwA=toH4(a),knotsB=[...b.knots],pwB=toH4(b);
+ for(const {u,multA,multB} of merged){
+  const target=Math.max(multA,multB);
+  if(pwA.length+(target-multA)>maxPoles||pwB.length+(target-multB)>maxPoles)return null;
+  for(let m=multA;m<target;m++)({knots:knotsA,pw:pwA}=insertKnotOnce(deg,knotsA,pwA,u));
+  for(let m=multB;m<target;m++)({knots:knotsB,pw:pwB}=insertKnotOnce(deg,knotsB,pwB,u));
+ }
+ return [{kind:'nurbs',...fromH4(deg,knotsA,pwA),t0:0,t1:1},{kind:'nurbs',...fromH4(deg,knotsA,pwB),t0:0,t1:1}];
+}
 
 // ---------------------------------------------------------------- surfaces
 
